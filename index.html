@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="fr-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ma Tournée</title>
+<meta name="theme-color" content="#16212e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map" aria-label="Carte des livraisons"></div>
+
+<header class="top">
+  <div class="brand">Ma Tournée</div>
+  <div class="counts"><span class="c todo"><b id="nTodo">0</b> à livrer</span><span class="c done"><b id="nDone">0</b> livrés</span></div>
+</header>
+
+<div class="mapbtns">
+  <button class="round" id="fitBtn" type="button" title="Voir tous les arrêts" aria-label="Voir tous les arrêts">⤢</button>
+  <button class="round" id="meBtn" type="button" title="Ma position" aria-label="Ma position">◎</button>
+</div>
+
+<section class="panel" id="panel">
+  <button class="grip" id="grip" type="button" aria-label="Agrandir ou réduire la liste"><span></span></button>
+  <div class="panel-head">
+    <a class="btn primary" id="routeBtn" target="_blank" rel="noopener">Itinéraire</a>
+    <button class="btn" id="optBtn" type="button">Optimiser l'ordre</button>
+    <button class="btn" id="typeBtn" type="button">Taper une adresse</button>
+    <button class="btn ghost danger" id="clearBtn" type="button">Vider</button>
+  </div>
+  <p class="empty" id="empty">Aucun colis pour l'instant. Touche <b>Scanner</b> et vise l'adresse du destinataire : elle s'ajoute toute seule.</p>
+  <ol class="list" id="list"></ol>
+</section>
+
+<button class="scanfab" id="scanBtn" type="button">
+  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>
+  Scanner
+</button>
+
+<!-- Scanner plein écran -->
+<div class="scanner" id="scanner" hidden>
+  <video id="video" playsinline muted autoplay></video>
+  <div class="frame" id="frame"><i></i><i></i><i></i><i></i></div>
+  <div class="scan-top">
+    <div class="hint" id="hint">Vise l'adresse du destinataire</div>
+  </div>
+  <div class="scan-bottom">
+    <div class="guess" id="guess" hidden></div>
+    <div class="last" id="last" hidden><span id="lastText"></span><button type="button" id="undoBtn">Annuler</button></div>
+    <div class="scan-ctrls">
+      <button class="sbtn" id="torchBtn" type="button" hidden>Lampe</button>
+      <div class="scount"><b id="sCount">0</b> scannés</div>
+      <button class="sbtn primary" id="doneBtn" type="button">Terminer</button>
+    </div>
+  </div>
+</div>
+
+<!-- Saisie manuelle / correction -->
+<div class="sheet-bg" id="sheetBg" hidden>
+  <form class="sheet" id="sheet">
+    <h2 id="sheetTitle">Ajouter une adresse</h2>
+    <div class="field"><label for="fStreet">Adresse (no et rue)</label><input id="fStreet" required autocomplete="off"></div>
+    <div class="row2">
+      <div class="field"><label for="fUnit">App.</label><input id="fUnit" autocomplete="off"></div>
+      <div class="field"><label for="fPostal">Code postal</label><input id="fPostal" autocomplete="off"></div>
+    </div>
+    <div class="field"><label for="fCity">Ville</label><input id="fCity" autocomplete="off"></div>
+    <div class="field"><label for="fName">Destinataire</label><input id="fName" autocomplete="off"></div>
+    <div class="acts">
+      <button class="btn ghost" id="cancelBtn" type="button">Annuler</button>
+      <button class="btn primary" type="submit" id="saveBtn">Enregistrer</button>
+    </div>
+  </form>
+</div>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.0/dist/tesseract.min.js"></script>
+<script src="parse.js"></script>
+<script src="scanner.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
