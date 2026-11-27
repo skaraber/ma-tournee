@@ -8,7 +8,7 @@
   const TO_DIGIT = { O: "0", Q: "0", D: "0", I: "1", L: "1", T: "7", Z: "2", S: "5", B: "8", G: "6", A: "4" };
   const TO_LETTER = { 0: "O", 1: "L", 2: "Z", 5: "S", 8: "B", 6: "G", 4: "A", 7: "T" };
   const SENDER = /(FROM\b|EXP[ÉE]D|SHIPPER|SENDER|RETOUR|RETURN|\bRET\b|^\s*DE\s*:|^\s*DE\s*\/)/i;
-  const PROV_TAIL = /[\s,.]+(QC|OC|QG|0C|AC|GC|QU[ÉE]BEC|PQ|ON|ONT|ONTARIO|NB|NS|PE|PEI|NL|MB|SK|AB|BC|YT|NT|NU|CANADA|CA)[\s,.]*$/i;
+  const PROV_TAIL = /[\s,.]+(QC|OC|QG|0C|AC|GC|QU[ÉE]BE[CG]|PQ|ON|ONT|ONTARIO|NB|NS|PE|PEI|NL|MB|SK|AB|BC|YT|NT|NU|CANADA|CA)[\s,.]*$/i;
   const PROV_ONLY = /^(QC|PQ|ON|ONT|NB|NS|PE|PEI|NL|MB|SK|AB|BC|YT|NT|NU|CANADA|CA)$/i;
   function stripProvince(s) {
     s = s.replace(/[,.;:]+\s*$/, "").trim();
@@ -56,17 +56,39 @@
   const UNIT_PRE = new RegExp("^\\s*" + UNIT_WORD + "\\.?\\s*:?\\s*#?\\s*([A-Z0-9]{1,5})\\s*[-–,]?\\s*", "i");
   const UNIT_POST = new RegExp("[\\s,]+" + UNIT_WORD + "\\.?\\s*:?\\s*#?\\s*([A-Z0-9]{1,5})\\s*$", "i");
 
+  const UNIT_ONLY = new RegExp("^\\s*" + UNIT_WORD + "\\.?\\s*:?\\s*#?\\s*([A-Z0-9?]{1,5})\\W*$", "i");
+  const DIRS = /^(E|O|N|S|W|NE|NO|NW|SE|SO|SW)$/i;
+  // Un vrai mot : tout en minuscules, tout en majuscules ou avec une majuscule au début (pas « pvENUÉ »)
+  const WORDPART = /^([A-ZÀ-Ý][a-zà-ÿ]*|[a-zà-ÿ]+|[A-ZÀ-Ý]+)$/;
+  // chaque morceau d'un mot composé (Saint-Germain, D'Youville) est vérifié séparément
+  const REALWORD = { test: w => { const parts = String(w).replace(/\.$/, "").split(/[-'’]/).filter(Boolean); return parts.length > 0 && parts.every(p => WORDPART.test(p)); } };
+
   function streetScore(line) {
     let unit = "";
+    line = line.replace(/^[^A-Za-z0-9#]+/, "");                       // déchets au début (« : », « | »…)
     const pre = line.match(UNIT_PRE); if (pre) { unit = pre[1]; line = line.slice(pre[0].length); }
-    const post = line.match(UNIT_POST); if (post) { unit = unit || post[1]; line = line.slice(0, post.index); }
-    const m = line.match(/^\s*(?:(\d{1,5}[A-Z]?)\s*[-–]\s*)?(\d{1,6}[A-Z]?)\s*,?\s+([A-Za-zÀ-ÿ0-9'’.\- ]{3,})$/i);
+    const m = line.match(/^\s*(?:(\d{1,5}[A-Z]?)\s*[-–]\s*)?(\d{1,6}[A-Z]?)\s*,?\s+([A-Za-zÀ-ÿ0-9'’.\- ]{3,})/i);
     if (!m) return null;
-    if (unit && !m[1]) m[1] = unit;
+    let rest = m[3];
+    const post = rest.match(UNIT_POST); if (post) { unit = unit || post[1]; rest = rest.slice(0, post.index); }
+    // enlève les bouts parasites à la fin (morceaux de code QR lus comme « F », « ËF »…)
+    const words = rest.trim().split(/\s+/);
+    while (words.length > 1 && words[words.length - 1].length <= 2 && !DIRS.test(words[words.length - 1]) && !/^\d+$/.test(words[words.length - 1])) words.pop();
+    rest = words.join(" ");
+    const alpha = words.filter(w => /[A-Za-zÀ-ÿ]{3,}/.test(w));
+    if (!alpha.length) return null;                                     // « 1 er 32008 » n'est pas une rue
     let score = 1;
-    if (STREET_WORDS.test(line)) score += 2;
-    if (/[A-Za-zÀ-ÿ]{3,}/.test(m[3])) score += 1;
-    return { unit: m[1] || "", number: m[2], rest: m[3].trim(), score };
+    if (STREET_WORDS.test(rest)) score += 2;
+    if (alpha.length >= 2 && alpha.every(w => REALWORD.test(w))) score += 1;
+    return { unit: m[1] || unit, number: m[2], rest, score };
+  }
+
+  // L'adresse a-t-elle l'air vraie ? (rue reconnue, ou 2 vrais mots ; ville en vrais mots)
+  function looksReal(r) {
+    if (!r || !r.complete) return false;
+    const words = String(r.street).replace(/^\d+\S*\s+/, "").split(/\s+/).filter(w => /[A-Za-zÀ-ÿ]{3,}/.test(w));
+    if (!words.length || !words.every(w => REALWORD.test(w))) return false;
+    return STREET_WORDS.test(r.street) || words.length >= 2;
   }
 
   function parseLabel(text) {
@@ -84,7 +106,10 @@
       const p = ps[ps.length - 1];
       // Rue : jusqu'à 3 lignes au-dessus, ou sur la même ligne avant la ville
       let street = null, streetIdx = -1;
+      let unitLine = "";
       for (let j = i - 1; j >= Math.max(start, i - 3); j--) {
+        const u = lines[j].replace(/^[^A-Za-z0-9#]+/, "").match(UNIT_ONLY);
+        if (u && !street) { unitLine = u[1].replace(/\?/g, ""); continue; }
         const s = streetScore(lines[j]);
         if (s && (!street || s.score > street.score)) { street = s; streetIdx = j; }
         if (street && street.score >= 3) break;
@@ -96,7 +121,10 @@
       if (sender) continue;
       // Ville : texte de la ligne du code postal sans code ni province ; sinon ligne entre rue et code
       let city = stripProvince(lines[i].slice(0, p.index));
-      if (city.length < 2 && streetIdx >= 0 && streetIdx < i - 1) city = stripProvince(lines[i - 1]);
+      if (city.length < 2 && streetIdx >= 0 && streetIdx < i - 1 && !UNIT_ONLY.test(lines[i - 1])) city = stripProvince(lines[i - 1]);
+      city = city.replace(/^[^A-Za-zÀ-ÿ]+/, "").replace(/[^A-Za-zÀ-ÿ.]+$/, "");
+      // ville illisible (« po », « a ») : on l'oublie, la rue et le code postal suffisent pour la carte
+      if (!/[A-Za-zÀ-ÿ]{3,}/.test(city) || !city.split(/[\s\-]+/).every(w => !w || (w.length >= 2 && REALWORD.test(w)) || /^(St|Ste)\.?$/i.test(w))) city = "";
       if (street && city && streetScore(city)) city = "";
       let nameLine = "";
       if (streetIdx > 0) {
@@ -107,7 +135,7 @@
       const cand = {
         postal: p.postal,
         street: street ? titleCase((street.number + " " + street.rest).replace(/\s{2,}/g, " ")) : "",
-        unit: street ? street.unit : "",
+        unit: street ? (street.unit || unitLine) : "",
         city: titleCase(city),
         name: titleCase(nameLine),
         score: (street ? street.score : 0) + (city ? 1 : 0)
@@ -143,13 +171,14 @@
   }
   function sameAddress(a, b) {
     const na = (String(a.street || "").match(/^\d+/) || [""])[0], nb = (String(b.street || "").match(/^\d+/) || [""])[0];
-    if (!na || na !== nb || norm(a.unit) !== norm(b.unit)) return false;
+    // appartements différents = adresses différentes ; un appartement manquant (mal lu) ne compte pas
+    if (!na || na !== nb || (norm(a.unit) && norm(b.unit) && norm(a.unit) !== norm(b.unit))) return false;
     const pa = norm(a.postal), pb = norm(b.postal);
     const postalClose = pa && pb && pa.length === pb.length && [...pa].filter((c, i) => c !== pb[i]).length <= 1;
     return postalClose || similar(a.street, b.street) >= 0.7;
   }
 
-  const api = { parseLabel, fixPostal, findPostals, key, titleCase, similar, sameAddress };
+  const api = { parseLabel, fixPostal, findPostals, key, titleCase, similar, sameAddress, looksReal };
   root.LabelParser = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

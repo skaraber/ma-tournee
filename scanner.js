@@ -14,7 +14,7 @@
   const NWORKERS = Math.min(2, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
   let workers = [], ready = null;
   let stream = null, running = false, wakeLock = null, torchOn = false;
-  let onFound = null, last = null, lastSeen = 0, seen = new Map(), taskIdx = 0, pauseUntil = 0;
+  let onFound = null, last = null, lastSeen = 0, taskIdx = 0, pauseUntil = 0;
 
   function loadWorkers() {
     if (!ready) {
@@ -54,7 +54,7 @@
     const fx = Math.max(0, (fr.left - vr.left - ox) / s), fy = Math.max(0, (fr.top - vr.top - oy) / s);
     const fw = Math.min(vw - fx, fr.width / s), fh = Math.min(vh - fy, fr.height / s);
     const sx = fx, sw = fw, sy = fy + fh * band[0], sh = fh * (band[1] - band[0]);
-    const k = Math.min(1.6, 1000 / sw);
+    const k = band === FULL ? Math.min(1.6, 1000 / sw) : Math.min(2.2, 1400 / sw);   // agrandit les bandes : petit texte mieux lu
     const c = document.createElement("canvas");
     c.width = Math.round(sw * k); c.height = Math.round(sh * k);
     const ctx = c.getContext("2d", { willReadFrequently: true });
@@ -83,40 +83,90 @@
     el.append("Je lis : ", b, " " + [r.city, r.postal].filter(Boolean).join(" "));
   }
 
-  // Une lecture claire (rue reconnue + ville + code postal) suffit ; sinon il faut la voir 2 fois.
-  function strong(r) { return r.complete && r.city && /\b(rue|av|ave|avenue|boul|blvd|boulevard|ch|chemin|rang|route|rte|place|pl|st|street|rd|road|dr|drive|crois|croissant|cres|montée|allée|côte|cote|terrasse|impasse|promenade|prom|way|ct|court|lane|ln)\b/i.test(r.street); }
+  const strong = r => LabelParser.looksReal(r);
+  const norm = x => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
-  function handle(text, full) {
-    if (window.SCAN_DEBUG) window.SCAN_DEBUG(text);
+  // Taille et confiance de la ligne « rue » dans le résultat de lecture
+  function lineInfo(data, r) {
+    const num = (r.street.match(/^\d+/) || [""])[0];
+    const word = norm((r.street.replace(/^\d+\S*\s+/, "").match(/[A-Za-zÀ-ÿ]{3,}/) || [""])[0]);
+    let best = null;
+    for (const l of data.lines || []) {
+      const t = norm(l.text);
+      if (num && t.includes(num) && (!word || t.includes(word))) { best = l; break; }
+    }
+    if (!best) return { h: 0, conf: 50, numConf: 50 };
+    const w = (best.words || []).find(x => norm(x.text).startsWith(num));
+    return { h: best.bbox.y1 - best.bbox.y0, conf: best.confidence, numConf: w ? w.confidence : best.confidence };
+  }
+
+  // Les lectures sont regroupées pendant une demi-seconde, puis on garde la meilleure adresse :
+  // assez de lectures concordantes, bonne confiance, et le plus gros texte (le destinataire est
+  // imprimé plus gros que l'expéditeur).
+  let recheck = null, entries = [], decideAt = 0, waited = false;
+  function handle(data, task) {
+    const full = task[1] === FULL;
+    if (window.SCAN_DEBUG) window.SCAN_DEBUG(data.text);
     if (!running || Date.now() < pauseUntil) return;
-    let r = LabelParser.parseLabel(text);
+    const r = LabelParser.parseLabel(data.text);
     if (!r) return;
     showGuess(r);
-    if (!r.complete) return;
+    if (!r.complete || !strong(r)) return;
     const now = Date.now();
     if (last && now - lastSeen < 8000 && LabelParser.sameAddress(r, last)) { lastSeen = now; return; }   // même colis encore devant la caméra
-    // regroupe les lectures d'une même adresse (malgré les petites erreurs)
-    for (const [t, v] of seen) if (now - t > 4000) seen.delete(t);
-    let n = 1; for (const v of seen.values()) if (LabelParser.sameAddress(r, v)) n++;
-    seen.set(now + Math.random(), r);
-    // une lecture claire de toute la zone suffit ; sinon 2 lectures claires, ou 3 lectures tout court
-    const ok = strong(r) ? (full || n >= 2) : n >= 3;
-    if (ok) {
-      // garde la meilleure version lue (rue reconnue) parmi les lectures semblables
-      if (!strong(r)) for (const v of seen.values()) if (LabelParser.sameAddress(r, v) && strong(v)) { r = v; break; }
-      last = r; lastSeen = now; seen.clear(); pauseUntil = now + 900; taskIdx = 0;
-      $("frame").classList.add("hit"); setTimeout(() => $("frame").classList.remove("hit"), 600);
-      beep();
-      try { onFound && onFound(r); } catch {}
-    }
+    const info = lineInfo(data, r);
+    if (info.conf < 60 || info.numConf < 60) return;                     // lecture trop incertaine
+    entries = entries.filter(e => now - e.t < 3000);
+    entries.push({ r, ...info, t: now, task, full });
+    const same = entries.filter(e => LabelParser.sameAddress(e.r, r));
+    const confirmed = same.length >= 2 || (full && info.conf >= 75);
+    if (!confirmed) recheck = task;
+    else if (!decideAt) decideAt = now + 500;
+    maybeDecide();
   }
+
+  function groups() {
+    const gs = [];
+    for (const e of entries) { const g = gs.find(g => LabelParser.sameAddress(g[0].r, e.r)); if (g) g.push(e); else gs.push([e]); }
+    return gs;
+  }
+  function maybeDecide() {
+    if (!decideAt || Date.now() < decideAt || !running) return;
+    const gs = groups(); if (!gs.length) { decideAt = 0; return; }
+    const maxH = Math.max(1, ...entries.map(e => e.h));
+    const score = g => g.reduce((s, e) => s + (e.conf / 100) * Math.pow(Math.max(e.h, 1) / maxH, 2), 0);
+    const isConfirmed = g => g.length >= 2 || g.some(e => e.full && e.conf >= 75);
+    gs.sort((a, b) => score(b) - score(a));
+    let top = gs[0];
+    if (!isConfirmed(top)) {
+      if (!waited) {
+        // une adresse plus grosse que celle confirmée vient d'apparaître : on la relit avant de choisir
+        waited = true; recheck = top[top.length - 1].task; decideAt = Date.now() + 400; return;
+      }
+      top = gs.find(isConfirmed);
+      if (!top) { decideAt = 0; waited = false; return; }
+    }
+    // version la plus fiable de l'adresse, code postal choisi à la majorité
+    const bestE = top.reduce((a, b) => (b.conf + b.numConf > a.conf + a.numConf ? b : a));
+    const votes = {}; top.forEach(e => votes[e.r.postal] = (votes[e.r.postal] || 0) + 1);
+    const postal = Object.keys(votes).sort((a, b) => votes[b] - votes[a])[0];
+    const units = top.map(e => e.r.unit).filter(Boolean);
+    const r = { ...bestE.r, postal, unit: bestE.r.unit || units[0] || "" };
+    if (window.SCAN_DEBUG) console.log("DECIDE", JSON.stringify(top.map(e => [e.r.street, e.r.postal, Math.round(e.conf), Math.round(e.numConf), e.h])));
+    const now = Date.now();
+    last = r; lastSeen = now; entries = []; decideAt = 0; waited = false; recheck = null; pauseUntil = now + 900; taskIdx = 0;
+    $("frame").classList.add("hit"); setTimeout(() => $("frame").classList.remove("hit"), 600);
+    beep();
+    try { onFound && onFound(r); } catch {}
+  }
+  setInterval(maybeDecide, 100);
 
   async function runWorker(w) {
     while (running) {
-      const [angle, band] = TASKS[taskIdx++ % TASKS.length];
-      const c = grab(angle, band);
+      const task = recheck || TASKS[taskIdx++ % TASKS.length]; recheck = null;
+      const c = grab(task[0], task[1]);
       if (!c) { await sleep(150); continue; }
-      try { handle((await w.recognize(c)).data.text, band === FULL); } catch { await sleep(300); }
+      try { handle((await w.recognize(c)).data, task); } catch { await sleep(300); }
       await sleep(20);
     }
   }
@@ -132,7 +182,7 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   async function open(cb) {
-    onFound = cb; seen.clear(); last = null; taskIdx = 0;
+    onFound = cb; entries = []; decideAt = 0; waited = false; recheck = null; last = null; taskIdx = 0;
     $("scanner").hidden = false;
     $("hint").textContent = "Démarrage de la caméra…";
     try {

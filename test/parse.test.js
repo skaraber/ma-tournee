@@ -1,5 +1,5 @@
 const assert = require("assert");
-const { parseLabel, fixPostal } = require("../parse.js");
+const LabelParser = require("../parse.js"); const { parseLabel, fixPostal } = LabelParser;
 
 assert.strictEqual(fixPostal("H2X1Y4"), "H2X 1Y4");
 assert.strictEqual(fixPostal("HZX1Y4"), "H2X 1Y4");  // Z lu à la place de 2
@@ -40,5 +40,19 @@ assert.ok(sameAddress({ street: "278 Avenue Belzile", unit: "4", postal: "G5L 3E
 assert.ok(!sameAddress({ street: "278 Avenue Belzile", unit: "4", postal: "G5L 3E5" }, { street: "278 Avenue Belzile", unit: "5", postal: "G5L 3E5" }));
 assert.ok(!sameAddress({ street: "278 Avenue Belzile", postal: "G5L 3E5" }, { street: "278 Rue Saint-Pierre", postal: "G5L 1A1" }));
 assert.strictEqual(parseLabel("Paul Roy\n88 chemin du Lac\nRIMOUSKI ac G5L 1B3").city, "Rimouski");
+// vraie étiquette Intelcom (texte lu par la caméra)
+{
+  const r = parseLabel("WC = UN\n>\nINTELCOM | DRAGONFLY TRACKING: INTLCM 40\nYyz1 INRM\n8/0 ACFSI 6363 Millereek Drive Intelcom\nMissi ON LEN 1L8\na pu Dragonfiy\nmartin caron 1 5:27\nJ martin caron \"\n: 51 notre dame est [F] \" F]\nApp 2\nRimouski Québec G5L1Z5 — Lu\n");
+  assert.strictEqual(r.street.toLowerCase(), "51 notre dame est"); assert.strictEqual(r.unit, "2");
+  assert.strictEqual(r.city, "Rimouski"); assert.strictEqual(r.postal, "G5L 1Z5"); assert.ok(LabelParser.looksReal(r));
+  const g = parseLabel(">\nDr ne) PS EME\nvo ACPSI 633 Millcreek Drive 5 pbs,\n1 er 32008\n1\n: Le dame est [F] + F]\npeur Québec G5L175 —\n");
+  assert.ok(!g || !g.complete || !LabelParser.looksReal(g));
+  assert.ok(!LabelParser.looksReal({ complete: true, street: "278 pvENUÉ petzikF", city: "gimoUSK", postal: "G5K 3E5" }));
+}
+assert.ok(LabelParser.looksReal(parseLabel("SHIP TO / À:\nSYLVIE GAGNON\n142 RUE SAINT-GERMAIN E\nRIMOUSKI QC G5L 1B3")));
+assert.ok(LabelParser.looksReal(parseLabel("Jean Roy\n12 rue D'Youville\nSte-Anne-des-Monts QC G4V 1A1")));
+assert.ok(sameAddress({ street: "31 notre dame est", unit: "2", postal: "G5L 1Z5" }, { street: "31 notre dame est", unit: "", postal: "G5L 1Z5" }));
+assert.strictEqual(parseLabel("142 RUE SAINT-GERMAIN E\nR MOUSKI QC G5L 1B3").city, "");
+assert.strictEqual(parseLabel("12 rue Principale\nSt-Fabien QC G0L 2Z0").city, "St-Fabien");
 assert.strictEqual(parseLabel("bonjour\nrien ici"), null);
 console.log("parse: ok");
