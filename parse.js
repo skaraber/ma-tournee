@@ -7,7 +7,8 @@
   const LETTER_OTHER = "ABCEGHJKLMNPRSTVWXYZ";
   const TO_DIGIT = { O: "0", Q: "0", D: "0", I: "1", L: "1", T: "7", Z: "2", S: "5", B: "8", G: "6", A: "4" };
   const TO_LETTER = { 0: "O", 1: "L", 2: "Z", 5: "S", 8: "B", 6: "G", 4: "A", 7: "T" };
-  const PROV_TAIL = /[\s,.]+(QC|QU[ÉE]BEC|PQ|ON|ONT|ONTARIO|NB|NS|PE|PEI|NL|MB|SK|AB|BC|YT|NT|NU|CANADA|CA)[\s,.]*$/i;
+  const SENDER = /(FROM\b|EXP[ÉE]D|SHIPPER|SENDER|RETOUR|RETURN|\bRET\b|^\s*DE\s*:|^\s*DE\s*\/)/i;
+  const PROV_TAIL = /[\s,.]+(QC|OC|QG|0C|AC|GC|QU[ÉE]BEC|PQ|ON|ONT|ONTARIO|NB|NS|PE|PEI|NL|MB|SK|AB|BC|YT|NT|NU|CANADA|CA)[\s,.]*$/i;
   const PROV_ONLY = /^(QC|PQ|ON|ONT|NB|NS|PE|PEI|NL|MB|SK|AB|BC|YT|NT|NU|CANADA|CA)$/i;
   function stripProvince(s) {
     s = s.replace(/[,.;:]+\s*$/, "").trim();
@@ -51,9 +52,17 @@
 
   const clean = s => s.replace(/[|_~`^"«»]+/g, " ").replace(/\s{2,}/g, " ").trim();
 
+  const UNIT_WORD = "(?:APP|APPT|APT|APPARTEMENT|APARTMENT|UNIT|UNITE|UNITÉ|SUITE|STE|BUREAU|BUR|LOGEMENT|LOG|#)";
+  const UNIT_PRE = new RegExp("^\\s*" + UNIT_WORD + "\\.?\\s*:?\\s*#?\\s*([A-Z0-9]{1,5})\\s*[-–,]?\\s*", "i");
+  const UNIT_POST = new RegExp("[\\s,]+" + UNIT_WORD + "\\.?\\s*:?\\s*#?\\s*([A-Z0-9]{1,5})\\s*$", "i");
+
   function streetScore(line) {
+    let unit = "";
+    const pre = line.match(UNIT_PRE); if (pre) { unit = pre[1]; line = line.slice(pre[0].length); }
+    const post = line.match(UNIT_POST); if (post) { unit = unit || post[1]; line = line.slice(0, post.index); }
     const m = line.match(/^\s*(?:(\d{1,5}[A-Z]?)\s*[-–]\s*)?(\d{1,6}[A-Z]?)\s*,?\s+([A-Za-zÀ-ÿ0-9'’.\- ]{3,})$/i);
     if (!m) return null;
+    if (unit && !m[1]) m[1] = unit;
     let score = 1;
     if (STREET_WORDS.test(line)) score += 2;
     if (/[A-Za-zÀ-ÿ]{3,}/.test(m[3])) score += 1;
@@ -80,6 +89,11 @@
         if (s && (!street || s.score > street.score)) { street = s; streetIdx = j; }
         if (street && street.score >= 3) break;
       }
+      // Adresse de l'expéditeur (FROM / Expéditeur / RET juste au-dessus, sans « SHIP TO » entre les deux) : on l'ignore
+      const top = streetIdx >= 0 ? streetIdx : i;
+      let sender = false;
+      for (let j = top; j >= Math.max(0, top - 2); j--) { if (SHIP_TO.test(lines[j])) break; if (SENDER.test(lines[j])) { sender = true; break; } }
+      if (sender) continue;
       // Ville : texte de la ligne du code postal sans code ni province ; sinon ligne entre rue et code
       let city = stripProvince(lines[i].slice(0, p.index));
       if (city.length < 2 && streetIdx >= 0 && streetIdx < i - 1) city = stripProvince(lines[i - 1]);
@@ -115,7 +129,27 @@
     return (String(a.street || "").match(/^\d+/) || [""])[0] + "|" + String(a.postal || "").replace(/\s/g, "");
   }
 
-  const api = { parseLabel, fixPostal, findPostals, key, titleCase };
+  // Même adresse malgré une erreur de lecture ? (même numéro, et code postal à 1 caractère près ou rue semblable)
+  const norm = x => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  function lev(a, b) {
+    const m = a.length, n = b.length; if (!m || !n) return m + n;
+    let prev = Array.from({ length: n + 1 }, (_, j) => j);
+    for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+    return prev[n];
+  }
+  function similar(a, b) {
+    const x = norm(a), y = norm(b); if (!x || !y) return 0;
+    return 1 - lev(x, y) / Math.max(x.length, y.length);
+  }
+  function sameAddress(a, b) {
+    const na = (String(a.street || "").match(/^\d+/) || [""])[0], nb = (String(b.street || "").match(/^\d+/) || [""])[0];
+    if (!na || na !== nb || norm(a.unit) !== norm(b.unit)) return false;
+    const pa = norm(a.postal), pb = norm(b.postal);
+    const postalClose = pa && pb && pa.length === pb.length && [...pa].filter((c, i) => c !== pb[i]).length <= 1;
+    return postalClose || similar(a.street, b.street) >= 0.7;
+  }
+
+  const api = { parseLabel, fixPostal, findPostals, key, titleCase, similar, sameAddress };
   root.LabelParser = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

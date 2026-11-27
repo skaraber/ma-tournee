@@ -15,8 +15,7 @@
   const hasGeo = s => Number.isFinite(s.lat) && Number.isFinite(s.lon);
 
   function addStop(a) {
-    const k = LabelParser.key(a);
-    const dup = stops.find(s => LabelParser.key(s) === k && (s.unit || "") === (a.unit || ""));
+    const dup = stops.find(s => LabelParser.sameAddress(s, a));
     if (dup) return { dup };
     const s = {
       id: newId(), street: a.street, unit: a.unit || "", city: a.city || "", postal: a.postal || "", name: a.name || "",

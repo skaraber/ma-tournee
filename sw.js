@@ -1,5 +1,5 @@
 // Garde l'app disponible même avec un signal faible.
-const VERSION = "v1";
+const VERSION = "v2";
 const SHELL = ["./", "index.html", "style.css", "app.js", "scanner.js", "parse.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 const LIBS = ["unpkg.com", "cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com"];
 
