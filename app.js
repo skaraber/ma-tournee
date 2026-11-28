@@ -168,10 +168,10 @@
     "https://servicescarto.mrnf.gouv.qc.ca/pes/rest/services/Territoire/Adresse_Geocodage/GeocodeServer",
     "https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/AdressesQuebec_Geocodage/GeocodeServer"
   ];
-  let aqDown = 0;   // si le service ne répond pas, on ne le réessaie pas à chaque adresse
+  let aqDown = 0, aqWhy = "";   // si le service ne répond pas, on ne le réessaie pas à chaque adresse (1 minute)
   // Appel direct ; si le navigateur le bloque, appel « JSONP » (que ces serveurs gouvernementaux acceptent)
   function getJson(url) {
-    return fetchT(url, 7000).then(r => { if (!r.ok) throw new Error("http " + r.status); return r.json(); }).catch(e => { glog("Adresses Québec : accès direct impossible (" + (e && e.name === "AbortError" ? "délai dépassé" : e && e.message || e) + "), 2e essai"); return new Promise((res, rej) => {
+    return fetchT(url, 7000).then(r => { if (!r.ok) throw new Error("http " + r.status); return r.json(); }).catch(e => { glog("Adresses Québec : accès direct impossible (" + (e && e.name === "AbortError" ? "délai dépassé" : (e && e.name ? e.name + " : " : "") + (e && e.message || e)) + "), 2e essai par une autre méthode"); return new Promise((res, rej) => {
       const cb = "__aq" + Math.random().toString(36).slice(2);
       const sc = document.createElement("script");
       const done = () => { delete window[cb]; sc.remove(); clearTimeout(t); };
@@ -182,7 +182,7 @@
     }); });
   }
   async function adressesQuebec(street, city, postal) {
-    if (Date.now() < aqDown) return null;
+    if (Date.now() < aqDown) { glog("Adresses Québec : pas essayé (échec il y a moins d'une minute : " + aqWhy + ")"); return null; }
     const line = [street, city, postal].filter(Boolean).join(", ");
     for (const base of AQ) {
       try {
@@ -209,9 +209,9 @@
           return { lat, lon, house: exact };
         }
         return null;   // le service a répondu, mais rien de sûr
-      } catch (e) { glog("Adresses Québec (" + base.split("/")[2] + ") : échec — " + (e && e.message || e)); }
+      } catch (e) { aqWhy = (e && e.message || String(e)); glog("Adresses Québec (" + base.split("/")[2] + ") : échec — " + aqWhy); }
     }
-    aqDown = Date.now() + 5 * 60 * 1000;
+    aqDown = Date.now() + 60 * 1000;
     return null;
   }
 
@@ -432,7 +432,7 @@
     $("diagText").textContent = [(s.unit ? s.unit + "-" : "") + s.street + ", " + [s.city, s.postal].filter(Boolean).join(" "),
       "État : " + s.geo + (s.src ? " (" + s.src + ")" : "") + (hasGeo(s) ? " — " + s.lat.toFixed(5) + ", " + s.lon.toFixed(5) : ""), "",
       ...(lines && lines.length ? lines : ["Pas de recherche faite depuis l'ouverture de l'app. Touche « Chercher de nouveau »."])].join("\n");
-    $("diagRetry").onclick = () => { update(s.id, { geo: "pending" }); geocodeLater(s.id, true); $("diag").hidden = true; toast("Recherche relancée."); };
+    $("diagRetry").onclick = () => { aqDown = 0; update(s.id, { geo: "pending" }); geocodeLater(s.id, true); $("diag").hidden = true; toast("Recherche relancée."); };
     $("diag").hidden = false;
   }
   $("diagClose").onclick = () => { $("diag").hidden = true; };
