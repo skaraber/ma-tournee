@@ -82,11 +82,27 @@
 
   // ---------- carte ----------
   const map = L.map("map", { zoomControl: false, attributionControl: true }).setView([46.81, -71.21], 11);
-  // Fond de carte style Google Maps (CARTO Voyager) ; version sombre si le téléphone est en mode sombre
+  // Fond de carte style Google Maps : OpenFreeMap (gratuit, sans clé), version sombre si le téléphone est en mode sombre.
+  // Si ça ne charge pas (pas de WebGL, service en panne), on revient à la carte OpenStreetMap classique.
   const darkQ = window.matchMedia("(prefers-color-scheme: dark)");
-  const tileUrl = () => "https://{s}.basemaps.cartocdn.com/rastertiles/" + (darkQ.matches ? "dark_all" : "voyager") + "/{z}/{x}/{y}{r}.png";
-  const tiles = L.tileLayer(tileUrl(), { maxZoom: 20, subdomains: "abcd", attribution: "© OpenStreetMap © CARTO" }).addTo(map);
-  darkQ.addEventListener?.("change", () => tiles.setUrl(tileUrl()));
+  const styleUrl = () => "https://tiles.openfreemap.org/styles/" + (darkQ.matches ? "dark" : "liberty");
+  let base = null, fellBack = false;
+  function useOsm() {
+    if (fellBack) return; fellBack = true;
+    if (base) map.removeLayer(base);
+    base = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+  }
+  try {
+    const c = document.createElement("canvas");
+    if (!L.maplibreGL || !window.maplibregl || !(c.getContext("webgl2") || c.getContext("webgl"))) throw 0;
+    base = L.maplibreGL({ style: styleUrl(), attribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © OpenStreetMap' }).addTo(map);
+    const gl = base.getMaplibreMap();
+    let loaded = false;
+    gl.once("load", () => { loaded = true; });
+    gl.on("error", () => { if (!loaded) useOsm(); });
+    setTimeout(() => { if (!loaded) useOsm(); }, 12000);
+    darkQ.addEventListener?.("change", () => { if (!fellBack) gl.setStyle(styleUrl()); });
+  } catch { useOsm(); }
   const layer = L.layerGroup().addTo(map);
   let meMarker = null;
 
