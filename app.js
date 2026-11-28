@@ -61,7 +61,7 @@
       if (!s) continue;
       try {
         const r = await geocode(s);
-        update(id, r ? { lat: r.lat, lon: r.lon, geo: r.precise ? "exact" : "approx", street: r.street || s.street, city: r.city || s.city } : { geo: "none" });
+        update(id, r ? { lat: r.lat, lon: r.lon, geo: r.precise ? "exact" : "approx", src: r.source || "osm", street: r.street || s.street, city: r.city || s.city } : { geo: "none" });
       } catch { update(id, { geo: "none" }); }
       await new Promise(r => setTimeout(r, 1100));
     }
@@ -121,6 +121,54 @@
     return null;
   }
 
+  // ---------- Adresses Québec : registre officiel des adresses du gouvernement du Québec ----------
+  // (gratuit, sans clé ; tenu à jour avec les municipalités). Service ArcGIS « findAddressCandidates ».
+  const AQ = [
+    "https://servicescarto.mrnf.gouv.qc.ca/pes/rest/services/Territoire/Adresse_Geocodage/GeocodeServer",
+    "https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/AdressesQuebec_Geocodage/GeocodeServer"
+  ];
+  let aqDown = 0;   // si le service ne répond pas, on ne le réessaie pas à chaque adresse
+  // Appel direct ; si le navigateur le bloque, appel « JSONP » (que ces serveurs gouvernementaux acceptent)
+  function getJson(url) {
+    return fetch(url).then(r => { if (!r.ok) throw new Error("http " + r.status); return r.json(); }).catch(() => new Promise((res, rej) => {
+      const cb = "__aq" + Math.random().toString(36).slice(2);
+      const sc = document.createElement("script");
+      const done = () => { delete window[cb]; sc.remove(); clearTimeout(t); };
+      const t = setTimeout(() => { done(); rej(new Error("timeout")); }, 10000);
+      window[cb] = j => { done(); res(j); };
+      sc.onerror = () => { done(); rej(new Error("jsonp")); };
+      sc.src = url + "&callback=" + cb; document.head.append(sc);
+    }));
+  }
+  async function adressesQuebec(street, city, postal) {
+    if (Date.now() < aqDown) return null;
+    const line = [street, city, postal].filter(Boolean).join(", ");
+    for (const base of AQ) {
+      try {
+        const u = base + "/findAddressCandidates?f=json&outSR=4326&maxLocations=5&outFields=*&SingleLine=" + encodeURIComponent(line);
+        const j = await getJson(u);
+        const cands = (j && j.candidates) || [];
+        const wkid = j?.spatialReference?.latestWkid || j?.spatialReference?.wkid;
+        for (const c of cands.sort((a, b) => (b.score || 0) - (a.score || 0))) {
+          if ((c.score || 0) < 75 || !c.location) continue;
+          const addr = c.address || c.attributes?.Match_addr || "";
+          // la rue doit être la bonne ; le numéro civique doit y être pour une position exacte
+          const road = addr.split(",")[0].replace(/^\d+[A-Za-z]?(-\d+)?\s+/, "");
+          if (!roadOk(street, road)) continue;
+          let lat = c.location.y, lon = c.location.x;
+          if (wkid && wkid !== 4326 && wkid !== 4269) continue;   // coordonnées dans un autre système : on ne devine pas
+          if (!(lat > 44 && lat < 63 && lon > -80 && lon < -56)) continue;   // hors Québec : réponse suspecte
+          const num = civic(street), typ = String(c.attributes?.Addr_type || "");
+          const exact = !!num && new RegExp("^\\s*" + num + "\\b").test(addr) && !/locality|postal|street ?name|streetname/i.test(typ);
+          return { lat, lon, house: exact };
+        }
+        return null;   // le service a répondu, mais rien de sûr
+      } catch { /* hôte suivant */ }
+    }
+    aqDown = Date.now() + 5 * 60 * 1000;
+    return null;
+  }
+
   function knownCityList() {
     const set = new Set(stops.map(x => x.city).filter(Boolean));
     try { const lc = localStorage.getItem("ma-tournee.lastCity"); if (lc) set.add(lc); } catch {}
@@ -136,6 +184,14 @@
     }
     const near = me ? { viewbox: [me.lon - 0.4, me.lat + 0.3, me.lon + 0.4, me.lat - 0.3].join(","), bounded: 1 } : {};
     const ok = r => r && { lat: r.lat, lon: r.lon, precise: r.house, street, city };
+    // 0) registre officiel du Québec d'abord (le plus à jour, surtout en région)
+    try {
+      for (const v of streetVariants(street)) {
+        const r = await adressesQuebec(v, city, s.postal);
+        if (r) return { ...ok(r), source: "aq" };
+        if (Date.now() < aqDown) break;
+      }
+    } catch {}
     // 1) recherche précise (rue + ville + code postal)
     if (city || s.postal) { const r = await nominatim({ street, city, postalcode: s.postal }, street); if (r) return ok(r); await pause(1100); }
     // 2) variantes du nom de rue (« rue », traits d'union)
@@ -160,9 +216,9 @@
   // adresses pas trouvées avant : on réessaie avec la recherche améliorée
   // nouvelle vérification des rues : on revérifie une fois les points de la tournée en cours (sauf ceux placés à la main)
   try {
-    if (localStorage.getItem("ma-tournee.geoCheck") !== "2") {
+    if (localStorage.getItem("ma-tournee.geoCheck") !== "3") {
       stops.forEach(s => { if (s.geo === "exact" || s.geo === "approx") s.geo = "pending"; });
-      localStorage.setItem("ma-tournee.geoCheck", "2");
+      localStorage.setItem("ma-tournee.geoCheck", "3");
     }
   } catch {}
   stops.filter(s => s.geo === "none" || s.geo === "pending").forEach(s => { s.geo = "pending"; geocodeLater(s.id); });
