@@ -56,7 +56,12 @@ body.hist .histtop { display: none; }
   padding: 0 14px calc(96px + var(--safe-b)); }
 .panel { height: 52vh; }
 .panel.big { height: calc(100vh - 78px - var(--safe-t)); border-radius: 0; }
-.grip { border: 0; background: none; color: var(--muted); padding: 8px 0 8px; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; font: 600 .85rem var(--body); }
+/* liste descendue : seulement la barre à glisser, la carte prend tout l'écran */
+.panel.small { height: auto; }
+.panel.small > :not(.grip) { display: none !important; }
+.panel.dragging { transition: none; }
+.grip { border: 0; background: none; color: var(--muted); padding: 10px 0 12px; margin: 0 -14px; display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: grab;
+  font: 600 .9rem var(--body); touch-action: none; user-select: none; -webkit-user-select: none; flex: none; }
 .grip .bar { width: 44px; height: 5px; border-radius: 3px; background: var(--line); display: block; }
 /* boutons sur une seule ligne (glisse de côté s'il en manque) : la liste garde la place */
 .panel-head { display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 10px; scrollbar-width: none; flex: none; }
@@ -101,7 +106,8 @@ body.hist .btn.voice { gap: 6px; border-color: var(--blue); color: var(--ink); }
 .placebar span { flex: 1; min-width: 0; }
 .placebar .btn { background: rgba(255,255,255,.18); color: #fff; border-color: transparent; }
 body.placing #map, body.placing #gmap { cursor: crosshair; }
-body.placing .panel { height: 120px; }
+body.placing .panel { height: auto; }
+body.placing .panel > :not(.grip) { display: none !important; }
 body.placing .scanfab, body.placing .histtop { display: none; }
 .geoline { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .linkbtn { border: 0; background: none; color: var(--todo); font: 600 .85rem var(--body); text-decoration: underline; padding: 2px 0; cursor: pointer; }

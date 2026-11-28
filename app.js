@@ -255,7 +255,7 @@
   function fitTo(list, withMe) {
     const pts = list.filter(hasGeo).map(s => [s.lat, s.lon]);
     if (withMe && me) pts.push([me.lat, me.lon]);
-    view.fit(pts, window.innerHeight * 0.5);
+    view.fit(pts, $("panel").offsetHeight + 20);
   }
   $("fitBtn").onclick = fit;
   $("meBtn").onclick = () => { if (me) view.setView(me.lat, me.lon, 16); else toast("Position pas encore disponible. Autorise la localisation."); };
@@ -338,6 +338,7 @@
       ol.append(li);
     });
     drawMap(list);
+    if (panelState === "small" && !$("panel").classList.contains("dragging")) setPanel("small");   // nombre d'arrêts à jour sur la barre
   }
   // ---------- historique ----------
   const niceDay = d => { const [y, m, j] = d.split("-").map(Number); const t = new Date(y, m - 1, j).toLocaleDateString("fr-CA", { weekday: "long", day: "numeric", month: "long", year: "numeric" }); return t.charAt(0).toUpperCase() + t.slice(1); };
@@ -367,12 +368,12 @@
   // ---------- corriger un point à la main ----------
   let placing = null;
   function startPlacing(s) {
-    placing = s.id; setBig(false);
+    placing = s.id; setPanel("small");
     if (hasGeo(s)) view.setView(s.lat, s.lon, Math.max(view.getZoom(), 16));
     document.body.classList.add("placing");
     $("placeBar").hidden = false; $("placeText").textContent = "Touche la carte à l'endroit exact du " + (s.unit ? s.unit + "-" : "") + s.street;
   }
-  function stopPlacing() { placing = null; document.body.classList.remove("placing"); $("placeBar").hidden = true; }
+  function stopPlacing() { placing = null; document.body.classList.remove("placing"); $("placeBar").hidden = true; setPanel("mid"); }
   $("placeCancel").onclick = stopPlacing;
 
   function showDiag(s) {
@@ -416,12 +417,48 @@
 
   function btn(label, fn) { const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = label; b.onclick = fn; return b; }
 
-  function setBig(big) {
-    $("panel").classList.toggle("big", big);
-    $("grip").setAttribute("aria-expanded", big);
-    $("gripTxt").textContent = big ? "▼ Voir la carte" : "▲ Agrandir la liste";
+  // ---------- liste : 3 positions (en bas / au milieu / en haut), à glisser au doigt comme Google Maps ----------
+  let panelState = "mid";
+  function setPanel(state) {
+    panelState = state;
+    const p = $("panel"); p.style.height = "";
+    p.classList.toggle("big", state === "big"); p.classList.toggle("small", state === "small");
+    const n = (viewDay ? viewDay.stops : stops).length;
+    $("gripTxt").textContent = state === "small" ? "▲ Voir la liste" + (n ? " (" + n + ")" : "") : state === "big" ? "▼ Voir la carte" : "▼ Descendre la liste";
+    $("grip").setAttribute("aria-expanded", state !== "small");
   }
-  $("grip").onclick = () => setBig(!$("panel").classList.contains("big"));
+  const setBig = big => setPanel(big ? "big" : "mid");
+  // un toucher sans glisser : en bas → milieu, milieu → en bas, en haut → milieu
+  let dragged = false;
+  $("grip").onclick = () => { if (dragged) { dragged = false; return; } setPanel(panelState === "mid" ? "small" : "mid"); };
+  (() => {
+    const g = $("grip"), p = $("panel");
+    let y0 = 0, h0 = 0, active = false;
+    const targets = () => {
+      const padB = parseFloat(getComputedStyle(p).paddingBottom) || 0;
+      return { small: g.offsetHeight + padB, mid: window.innerHeight * 0.52, big: window.innerHeight - 78 };
+    };
+    g.addEventListener("pointerdown", e => { active = true; dragged = false; y0 = e.clientY; h0 = p.offsetHeight; g.setPointerCapture(e.pointerId); });
+    g.addEventListener("pointermove", e => {
+      if (!active) return;
+      const dy = y0 - e.clientY;
+      if (!dragged && Math.abs(dy) < 8) return;
+      if (!dragged) { dragged = true; p.classList.add("dragging"); p.classList.remove("small", "big"); }
+      const t = targets();
+      p.style.height = Math.max(t.small, Math.min(t.big, h0 + dy)) + "px";
+    });
+    const end = () => {
+      if (!active) return; active = false;
+      p.classList.remove("dragging");
+      if (!dragged) return;
+      const h = p.offsetHeight, t = targets();
+      const best = Object.keys(t).reduce((a, b) => Math.abs(t[b] - h) < Math.abs(t[a] - h) ? b : a);
+      setPanel(best);
+      setTimeout(() => { dragged = false; }, 50);
+    };
+    g.addEventListener("pointerup", end); g.addEventListener("pointercancel", end);
+  })();
+  setPanel("mid");
 
   // ---------- optimiser (plus proche voisin + 2-opt) ----------
   $("optBtn").onclick = () => {
