@@ -93,6 +93,13 @@ body.hist .btn.voice { gap: 6px; border-color: var(--blue); color: var(--ink); }
 .voicebox.err { color: var(--danger); }
 @keyframes pulse { 50% { transform: scale(1.4); opacity: .6; } }
 @media (prefers-reduced-motion: reduce) { .voicebox.on .dot { animation: none; } }
+.placebar { position: fixed; z-index: 8; left: 12px; right: 12px; top: calc(80px + var(--safe-t)); display: flex; align-items: center; gap: 10px;
+  background: var(--red); color: #fff; padding: 12px 14px; border-radius: 12px; font-weight: 600; box-shadow: 0 6px 18px rgba(0,0,0,.3); }
+.placebar span { flex: 1; min-width: 0; }
+.placebar .btn { background: rgba(255,255,255,.18); color: #fff; border-color: transparent; }
+body.placing #map { cursor: crosshair; }
+body.placing .panel { height: 120px; }
+body.placing .scanfab, body.placing .histtop { display: none; }
 .scanfab { display: none; }
 body.hist .panel { padding-bottom: calc(20px + var(--safe-b)); }
 .scanfab { position: fixed; z-index: 7; left: 14px; right: 14px; bottom: calc(14px + var(--safe-b)); margin: 0 auto; max-width: 480px;

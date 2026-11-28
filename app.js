@@ -61,18 +61,37 @@
       if (!s) continue;
       try {
         const r = await geocode(s);
-        update(id, r ? { lat: r.lat, lon: r.lon, geo: r.precise ? "exact" : "approx" } : { geo: "none" });
+        update(id, r ? { lat: r.lat, lon: r.lon, geo: r.precise ? "exact" : "approx", street: r.street || s.street, city: r.city || s.city } : { geo: "none" });
       } catch { update(id, { geo: "none" }); }
       await new Promise(r => setTimeout(r, 1100));
     }
     geoBusy = false;
   }
-  async function nominatim(params) {
-    const u = new URL("https://nominatim.openstreetmap.org/search");
-    Object.entries({ format: "jsonv2", limit: 1, countrycodes: "ca", "accept-language": "fr", ...params }).forEach(([k, v]) => v && u.searchParams.set(k, v));
-    const res = await fetch(u); if (!res.ok) throw new Error("geo " + res.status);
-    const j = await res.json(); return j[0] ? { lat: +j[0].lat, lon: +j[0].lon } : null;
+  // ---------- vérification : la rue trouvée doit être la bonne ----------
+  const TYPE_WORDS = /\b(rue|r|avenue|av|ave|boulevard|boul|bd|blvd|chemin|ch|route|rte|rang|place|pl|montee|cote|allee|terrasse|impasse|croissant|crois|promenade|prom|street|st|road|rd|drive|dr|way|lane|carre|parc|sentier|autoroute|est|ouest|nord|sud|e|o|n|s|de|du|des|la|le|les|l|d|saint|sainte|ste)\b/g;
+  const roadKey = x => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(TYPE_WORDS, " ").replace(/\s+/g, "");
+  const streetName = st => String(st || "").replace(/^\d+[A-Za-z]?\s+/, "");
+  function roadOk(ourStreet, found) {
+    const a = roadKey(streetName(ourStreet)), b = roadKey(found);
+    if (!a || !b) return false;
+    return a === b || a.includes(b) || b.includes(a) || LabelParser.similar(a, b) >= 0.75;
   }
+  const civic = st => (String(st).match(/^(\d+)/) || [])[1] || "";
+
+  async function nominatim(params, street) {
+    const u = new URL("https://nominatim.openstreetmap.org/search");
+    Object.entries({ format: "jsonv2", limit: 5, addressdetails: 1, countrycodes: "ca", "accept-language": "fr", ...params }).forEach(([k, v]) => v && u.searchParams.set(k, v));
+    const res = await fetch(u); if (!res.ok) throw new Error("geo " + res.status);
+    const list = await res.json();
+    if (!street) { const j = list[0]; return j ? { lat: +j.lat, lon: +j.lon, house: false } : null; }
+    for (const j of list) {
+      const ad = j.address || {};
+      const road = ad.road || ad.pedestrian || ad.residential || (j.addresstype === "road" ? j.name : "");
+      if (roadOk(street, road)) return { lat: +j.lat, lon: +j.lon, house: !!ad.house_number && ad.house_number.replace(/\D/g, "") === civic(street) };
+    }
+    return null;   // trouvé quelque chose, mais pas sur la bonne rue : on refuse
+  }
+
   // Variantes du nom de rue : « 51 notre dame est » → « 51 rue Notre-Dame Est »
   const STREET_TYPE = /\b(rue|av|ave|avenue|boul|boulevard|bd|blvd|ch|chemin|rang|route|rte|place|pl|montée|côte|cote|allée|terrasse|impasse|croissant|crois|promenade|prom|street|st|road|rd|drive|dr|way|lane|carré|parc|sentier|autoroute)\b/i;
   function streetVariants(st) {
@@ -88,39 +107,64 @@
   }
   const pause = ms => new Promise(r => setTimeout(r, ms));
   // 2e service de recherche (Photon), plus tolérant aux fautes ; favorise les résultats près de toi
-  async function photon(q) {
+  async function photon(q, street) {
     const u = new URL("https://photon.komoot.io/api/");
-    u.searchParams.set("q", q); u.searchParams.set("limit", "1"); u.searchParams.set("lang", "fr");
+    u.searchParams.set("q", q); u.searchParams.set("limit", "5"); u.searchParams.set("lang", "fr");
     const c = me || stops.find(hasGeo); if (c) { u.searchParams.set("lat", c.lat); u.searchParams.set("lon", c.lon); }
     const res = await fetch(u); if (!res.ok) throw new Error("photon " + res.status);
-    const f = (await res.json()).features?.[0]; if (!f) return null;
-    if (f.properties?.countrycode && f.properties.countrycode !== "CA") return null;
-    return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], house: !!f.properties?.housenumber };
+    for (const f of (await res.json()).features || []) {
+      const p = f.properties || {};
+      if (p.countrycode && p.countrycode !== "CA") continue;
+      if (street && !roadOk(street, p.street || p.name)) continue;
+      return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], house: !!street && String(p.housenumber || "").replace(/\D/g, "") === civic(street) };
+    }
+    return null;
+  }
+
+  function knownCityList() {
+    const set = new Set(stops.map(x => x.city).filter(Boolean));
+    try { const lc = localStorage.getItem("ma-tournee.lastCity"); if (lc) set.add(lc); } catch {}
+    return [...set];
   }
   async function geocode(s) {
+    let street = s.street, city = s.city;
+    // ville restée collée à la fin de la rue (« 400 rue Lasalle Rimouski »)
+    if (!city) {
+      const low = street.toLowerCase();
+      const kc = knownCityList().find(c => low.endsWith(" " + c.toLowerCase()));
+      if (kc) { city = kc; street = street.slice(0, -kc.length).trim(); }
+    }
     const near = me ? { viewbox: [me.lon - 0.4, me.lat + 0.3, me.lon + 0.4, me.lat - 0.3].join(","), bounded: 1 } : {};
-    const where = s.city || "";
+    const ok = r => r && { lat: r.lat, lon: r.lon, precise: r.house, street, city };
     // 1) recherche précise (rue + ville + code postal)
-    if (s.city || s.postal) { const r = await nominatim({ street: s.street, city: s.city, postalcode: s.postal }); if (r) return { ...r, precise: true }; await pause(1100); }
-    // 2) variantes du nom de rue
-    for (const v of streetVariants(s.street)) {
-      const r = await nominatim(where ? { street: v, city: where } : { street: v, ...near });
-      if (r) return { ...r, precise: true };
+    if (city || s.postal) { const r = await nominatim({ street, city, postalcode: s.postal }, street); if (r) return ok(r); await pause(1100); }
+    // 2) variantes du nom de rue (« rue », traits d'union)
+    for (const v of streetVariants(street)) {
+      const r = await nominatim(city ? { street: v, city } : { street: v, ...near }, v);
+      if (r) return ok(r);
       await pause(1100);
     }
     // 3) recherche tolérante (Photon)
     try {
-      for (const v of streetVariants(s.street).slice(-1)) {
-        const r = await photon([v, s.city, s.postal].filter(Boolean).join(" "));
-        if (r) return { lat: r.lat, lon: r.lon, precise: r.house };
+      for (const v of streetVariants(street).slice(-1)) {
+        const r = await photon([v, city, s.postal].filter(Boolean).join(" "), v);
+        if (r) return ok(r);
       }
     } catch {}
     // 4) au moins le code postal, puis la ville (position approximative)
-    if (s.postal) { try { const r = await photon(s.postal); if (r) return { ...r, precise: false }; } catch {} }
-    if (s.city) { const r = await nominatim({ city: s.city }); if (r) return { ...r, precise: false }; }
+    if (s.postal) { try { const r = await photon(s.postal); if (r) return { ...r, precise: false, street, city }; } catch {} }
+    if (city) { const r = await nominatim({ city }); if (r) return { ...r, precise: false, street, city }; }
     return null;
   }
+
   // adresses pas trouvées avant : on réessaie avec la recherche améliorée
+  // nouvelle vérification des rues : on revérifie une fois les points de la tournée en cours (sauf ceux placés à la main)
+  try {
+    if (localStorage.getItem("ma-tournee.geoCheck") !== "2") {
+      stops.forEach(s => { if (s.geo === "exact" || s.geo === "approx") s.geo = "pending"; });
+      localStorage.setItem("ma-tournee.geoCheck", "2");
+    }
+  } catch {}
   stops.filter(s => s.geo === "none" || s.geo === "pending").forEach(s => { s.geo = "pending"; geocodeLater(s.id); });
 
   // ---------- carte ----------
@@ -232,9 +276,10 @@
       go.href = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + encodeURIComponent(navAddr(s));
       const dn = btn(s.done ? "Pas livré" : "Livré ✓", () => update(s.id, { done: !s.done, doneAt: s.done ? null : Date.now() }));
       const ed = btn("Modifier", () => openSheet(s));
+      const fix = btn("Corriger le point", () => startPlacing(s));
       const rm = btn("Retirer", () => { if (rm.dataset.armed) remove(s.id); else { rm.dataset.armed = 1; rm.textContent = "Confirmer ?"; setTimeout(() => { delete rm.dataset.armed; rm.textContent = "Retirer"; }, 3000); } });
       rm.classList.add("ghost", "danger");
-      acts.append(go, dn, ed, rm); info.append(acts);
+      acts.append(go, dn, ed, fix, rm); info.append(acts);
       li.append(num, info);
       li.addEventListener("click", e => { if (!e.target.closest("a,button")) select(s.id, false); });
       ol.append(li);
@@ -265,6 +310,23 @@
   $("histTopBtn").onclick = () => { showDays = true; viewDay = null; render(); };
   $("backBtn").onclick = () => { if (viewDay) { viewDay = null; showDays = true; render(); } else closeHistory(); };
   $("todayBtn").onclick = closeHistory;
+
+  // ---------- corriger un point à la main ----------
+  let placing = null;
+  function startPlacing(s) {
+    placing = s.id; setBig(false);
+    if (hasGeo(s)) map.setView([s.lat, s.lon], Math.max(map.getZoom(), 16));
+    document.body.classList.add("placing");
+    $("placeBar").hidden = false; $("placeText").textContent = "Touche la carte à l'endroit exact du " + (s.unit ? s.unit + "-" : "") + s.street;
+  }
+  function stopPlacing() { placing = null; document.body.classList.remove("placing"); $("placeBar").hidden = true; }
+  map.on("click", e => {
+    if (!placing) return;
+    const id = placing; stopPlacing();
+    update(id, { lat: e.latlng.lat, lon: e.latlng.lng, geo: "manual" });
+    toast("Point déplacé.");
+  });
+  $("placeCancel").onclick = stopPlacing;
 
   function btn(label, fn) { const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = label; b.onclick = fn; return b; }
 
