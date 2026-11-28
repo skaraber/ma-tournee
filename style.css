@@ -1,13 +1,17 @@
 :root {
-  --bg: #eef1f4; --surface: #ffffff; --ink: #16212e; --muted: #5b6878; --line: #d6dce3;
-  --accent: #f2b705; --accent-ink: #16212e; --done: #2f8f5b; --todo: #1f5fbf; --danger: #b8402f;
+  /* bleu, blanc, rouge */
+  --blue: #192168; --red: #af1e2d; --white: #ffffff;
+  --bg: #eef0f6; --surface: #ffffff; --ink: #141a3d; --muted: #59607e; --line: #d5d9e8;
+  --accent: var(--red); --accent-ink: #ffffff; --done: #2f8f5b; --todo: var(--blue); --danger: var(--red);
+  --bar: var(--blue); --bar-ink: #ffffff;
   --display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
   --body: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
 }
 @media (prefers-color-scheme: dark) { :root {
-  --bg: #0f151c; --surface: #18212b; --ink: #e8edf2; --muted: #93a1b0; --line: #2a3644;
-  --accent: #f5c12e; --done: #4cb67d; --todo: #6aa3ff; --danger: #e07563; color-scheme: dark } }
+  --bg: #0c1030; --surface: #161c45; --ink: #eef0fa; --muted: #a0a7c8; --line: #2b3366;
+  --accent: #d0283a; --accent-ink: #ffffff; --done: #4cb67d; --todo: #7f93ff; --danger: #ff6b78;
+  --bar: #192168; --bar-ink: #ffffff; color-scheme: dark } }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -19,24 +23,27 @@ button, input { font: inherit; }
 .leaflet-control-attribution { font-size: 10px; }
 
 .top { position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 8px;
-  padding: calc(10px + var(--safe-t)) 14px 10px; background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 92%, transparent), transparent); pointer-events: none; }
+  padding: calc(10px + var(--safe-t)) 14px 10px; background: var(--bar); color: var(--bar-ink);
+  box-shadow: 0 4px 0 var(--white), 0 9px 0 var(--red), 0 12px 14px rgba(0,0,0,.18); pointer-events: none; }
 .brand { font: 700 1.6rem var(--display); letter-spacing: .01em; }
+.top .c { background: #ffffff; color: #141a3d; border-color: transparent; }
+.top .c.todo b { color: #192168; } .top .c.done b { color: #2f8f5b; }
 .counts { display: flex; gap: 6px; }
 .c { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 3px 9px; font: 600 1rem var(--display); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .c b { font-size: 1.25rem; } .c.todo b { color: var(--todo); } .c.done b { color: var(--done); }
 
-.histtop { position: fixed; left: 12px; top: calc(60px + var(--safe-t)); z-index: 5; display: inline-flex; align-items: center; gap: 6px;
+.histtop { position: fixed; left: 12px; top: calc(80px + var(--safe-t)); z-index: 5; display: inline-flex; align-items: center; gap: 6px;
   min-height: 42px; padding: 8px 14px; border-radius: 21px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
   font: 600 .95rem var(--body); box-shadow: 0 2px 8px rgba(0,0,0,.15); cursor: pointer; }
 body.hist .histtop { display: none; }
-.mapbtns { position: fixed; right: 12px; top: calc(64px + var(--safe-t)); z-index: 5; display: flex; flex-direction: column; gap: 8px; }
+.mapbtns { position: fixed; right: 12px; top: calc(80px + var(--safe-t)); z-index: 5; display: flex; flex-direction: column; gap: 8px; }
 .round { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 1.3rem; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
 
 .pin { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 15px var(--display);
   background: var(--todo); border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
 .pin.done { background: var(--done); }
 .pin.approx { border-style: dashed; }
-.pin.sel { outline: 3px solid var(--accent); }
+.pin.sel { outline: 3px solid var(--red); }
 .me { width: 18px; height: 18px; border-radius: 50%; background: #2a7fff; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(42,127,255,.25); }
 
 .panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--surface); border-radius: 16px 16px 0 0;
