@@ -199,7 +199,7 @@
   }
   function openDay(d) { viewDay = d; showDays = false; selected = null; render(); fitTo(d.stops); }
   function closeHistory() { viewDay = null; showDays = false; selected = null; render(); fit(); }
-  $("histBtn").onclick = () => { showDays = true; viewDay = null; render(); };
+  $("histBtn").onclick = $("histTopBtn").onclick = () => { showDays = true; viewDay = null; $("panel").classList.remove("small"); render(); };
   $("backBtn").onclick = () => { if (viewDay) { viewDay = null; showDays = true; render(); } else closeHistory(); };
   $("todayBtn").onclick = closeHistory;
 

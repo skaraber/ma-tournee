@@ -25,6 +25,10 @@ button, input { font: inherit; }
 .c { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 3px 9px; font: 600 1rem var(--display); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .c b { font-size: 1.25rem; } .c.todo b { color: var(--todo); } .c.done b { color: var(--done); }
 
+.histtop { position: fixed; left: 12px; top: calc(60px + var(--safe-t)); z-index: 5; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 42px; padding: 8px 14px; border-radius: 21px; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  font: 600 .95rem var(--body); box-shadow: 0 2px 8px rgba(0,0,0,.15); cursor: pointer; }
+body.hist .histtop { display: none; }
 .mapbtns { position: fixed; right: 12px; top: calc(64px + var(--safe-t)); z-index: 5; display: flex; flex-direction: column; gap: 8px; }
 .round { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 1.3rem; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
 
