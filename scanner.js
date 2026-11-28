@@ -104,7 +104,9 @@
   // assez de lectures concordantes, bonne confiance, et le plus gros texte (le destinataire est
   // imprimé plus gros que l'expéditeur).
   let recheck = null, entries = [], decideAt = 0, waited = false;
+  let paused = false;
   function handle(data, task) {
+    if (paused) return;
     const full = task[1] === FULL;
     if (window.SCAN_DEBUG) window.SCAN_DEBUG(data.text);
     if (!running || Date.now() < pauseUntil) return;
@@ -224,5 +226,5 @@
 
   document.addEventListener("visibilitychange", () => { if (document.hidden && running) close(); });
 
-  window.Scanner = { open, close, preload: () => loadWorkers().catch(() => {}) };
+  window.Scanner = { open, close, pause: v => { paused = v; entries = []; decideAt = 0; }, isOpen: () => running, preload: () => loadWorkers().catch(() => {}) };
 })();

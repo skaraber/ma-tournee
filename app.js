@@ -70,6 +70,12 @@
     const j = await res.json(); return j[0] ? { lat: +j[0].lat, lon: +j[0].lon } : null;
   }
   async function geocode(s) {
+    if (!s.city && !s.postal) {
+      // adresse sans ville ni code postal (dite à la voix) : on cherche autour de toi
+      const near = me ? { viewbox: [me.lon - 0.4, me.lat + 0.3, me.lon + 0.4, me.lat - 0.3].join(","), bounded: 1 } : {};
+      const r0 = await nominatim({ street: s.street, ...near });
+      return r0 ? { ...r0, precise: true } : null;
+    }
     let r = await nominatim({ street: s.street, city: s.city, postalcode: s.postal });
     if (r) return { ...r, precise: true };
     await new Promise(r => setTimeout(r, 1100));
@@ -283,19 +289,77 @@
     $("sheetTitle").textContent = s ? "Modifier l'adresse" : "Ajouter une adresse";
     $("fStreet").value = s?.street || ""; $("fUnit").value = s?.unit || ""; $("fPostal").value = s?.postal || "";
     $("fCity").value = s?.city || ""; $("fName").value = s?.name || "";
-    $("sheetBg").hidden = false; setTimeout(() => $("fStreet").focus(), 50);
+    $("voiceBox").hidden = true;
+    $("sheetBg").hidden = false;
   }
   $("typeBtn").onclick = () => openSheet(null);
-  $("cancelBtn").onclick = () => { $("sheetBg").hidden = true; };
-  $("sheetBg").addEventListener("click", e => { if (e.target === $("sheetBg")) $("sheetBg").hidden = true; });
+  function closeSheet() {
+    stopVoice(); $("sheetBg").hidden = true;
+    if (Scanner.isOpen()) Scanner.pause(false);
+  }
+  $("cancelBtn").onclick = closeSheet;
+  $("sheetBg").addEventListener("click", e => { if (e.target === $("sheetBg")) closeSheet(); });
+
+  // ---------- adresse à la voix ----------
+  let rec = null;
+  function knownCities() {
+    const count = {};
+    [...stops].reverse().forEach(s => { if (s.city) count[s.city] = (count[s.city] || 0) + 1; });
+    try { const lc = localStorage.getItem("ma-tournee.lastCity"); if (lc) count[lc] = (count[lc] || 0) + 0.5; } catch {}
+    return Object.keys(count).sort((a, b) => count[b] - count[a]);
+  }
+  function voiceMsg(text, cls) { const b = $("voiceBox"); b.hidden = false; b.className = "voicebox" + (cls ? " " + cls : ""); $("voiceText").textContent = text; }
+  function stopVoice() { if (rec) { try { rec.abort(); } catch {} rec = null; } }
+  function startVoice() {
+    stopVoice();
+    voiceMsg("Je t'écoute… Dis l'adresse : numéro, rue, appartement, ville.", "on");
+    rec = Voice.listen({
+      onInterim: t => voiceMsg("« " + t + " »", "on"),
+      onFinal: t => {
+        const cities = knownCities();
+        const r = Voice.parseSpoken(t, cities);
+        if (r.street) $("fStreet").value = r.street;
+        if (r.unit) $("fUnit").value = r.unit;
+        if (r.postal) $("fPostal").value = r.postal;
+        $("fCity").value = r.city || $("fCity").value || cities[0] || "";
+        voiceMsg("J'ai compris : « " + t + " ». Vérifie, puis touche Enregistrer.");
+      },
+      onError: e => {
+        rec = null;
+        voiceMsg(e === "not-allowed" || e === "service-not-allowed" ? "Le micro est bloqué. Autorise le micro pour ce site dans Chrome."
+          : e === "no-speech" ? "Je n'ai rien entendu. Touche Parler pour réessayer."
+          : e === "unsupported" ? "La dictée n'est pas disponible sur ce téléphone. Tape l'adresse."
+          : e === "network" ? "La dictée a besoin d'Internet. Réessaie quand tu as du signal."
+          : "La dictée n'a pas marché. Touche Parler pour réessayer.", "err");
+      },
+      onEnd: () => { rec = null; const b = $("voiceBox"); b.classList.remove("on"); }
+    });
+  }
+  function voiceAdd() {
+    openSheet(null);
+    $("sheetTitle").textContent = "Dire une adresse";
+    startVoice();
+  }
+  $("voiceBtn").onclick = voiceAdd;
+  $("sheetMic").onclick = startVoice;
+  $("scanVoiceBtn").onclick = () => { Scanner.pause(true); voiceAdd(); };
+  if (!Voice.supported) { $("voiceBtn").hidden = true; $("sheetMic").hidden = true; $("scanVoiceBtn").hidden = true; }
   $("sheet").addEventListener("submit", e => {
     e.preventDefault();
     const postal = LabelParser.fixPostal($("fPostal").value) || $("fPostal").value.trim().toUpperCase();
     const a = { street: $("fStreet").value.trim(), unit: $("fUnit").value.trim(), postal, city: $("fCity").value.trim(), name: $("fName").value.trim() };
     if (!a.street) return;
+    if (a.city) try { localStorage.setItem("ma-tournee.lastCity", a.city); } catch {}
     if (editing) { update(editing, { ...a, geo: "pending", lat: null, lon: null }); geocodeLater(editing); }
-    else { const r = addStop(a); if (r.dup) toast("Cette adresse est déjà dans la tournée."); }
-    $("sheetBg").hidden = true;
+    else {
+      const r = addStop(a);
+      if (r.dup) toast("Cette adresse est déjà dans la tournée.");
+      else {
+        toast("Ajouté : " + addrText(r.stop));
+        if (Scanner.isOpen()) { sessionCount++; $("sCount").textContent = sessionCount; lastAdded = r.stop.id; $("last").hidden = false; $("undoBtn").hidden = false; $("lastText").textContent = "✓ " + addrText(r.stop); }
+      }
+    }
+    closeSheet();
   });
 
   let tt = null;

@@ -41,6 +41,7 @@
   <div class="panel-head" id="todayHead">
     <a class="btn primary" id="routeBtn" target="_blank" rel="noopener">Itinéraire</a>
     <button class="btn" id="optBtn" type="button">Optimiser l'ordre</button>
+    <button class="btn voice" id="voiceBtn" type="button"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg> Dire une adresse</button>
     <button class="btn" id="typeBtn" type="button">Taper une adresse</button>
     <button class="btn" id="histBtn" type="button">Historique</button>
     <button class="btn ghost danger" id="clearBtn" type="button">Vider</button>
@@ -67,6 +68,7 @@
     <div class="last" id="last" hidden><span id="lastText"></span><button type="button" id="undoBtn">Annuler</button></div>
     <div class="scan-ctrls">
       <button class="sbtn" id="torchBtn" type="button" hidden>Lampe</button>
+      <button class="sbtn" id="scanVoiceBtn" type="button"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg> Parler</button>
       <div class="scount"><b id="sCount">0</b> scannés</div>
       <button class="sbtn primary" id="doneBtn" type="button">Terminer</button>
     </div>
@@ -76,7 +78,11 @@
 <!-- Saisie manuelle / correction -->
 <div class="sheet-bg" id="sheetBg" hidden>
   <form class="sheet" id="sheet">
-    <h2 id="sheetTitle">Ajouter une adresse</h2>
+    <div class="sheet-top">
+      <h2 id="sheetTitle">Ajouter une adresse</h2>
+      <button class="btn voice" id="sheetMic" type="button"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg> Parler</button>
+    </div>
+    <div class="voicebox" id="voiceBox" hidden><span class="dot" id="voiceDot"></span><span id="voiceText"></span></div>
     <div class="field"><label for="fStreet">Adresse (no et rue)</label><input id="fStreet" required autocomplete="off"></div>
     <div class="row2">
       <div class="field"><label for="fUnit">App.</label><input id="fUnit" autocomplete="off"></div>
@@ -99,6 +105,7 @@
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.0/dist/tesseract.min.js"></script>
 <script src="parse.js"></script>
 <script src="history.js"></script>
+<script src="voice.js"></script>
 <script src="scanner.js"></script>
 <script src="app.js"></script>
 </body>

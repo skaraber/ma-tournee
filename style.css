@@ -80,7 +80,16 @@ body.hist .histtop { display: none; }
 .day button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left;
   border: 1px solid var(--line); border-radius: 10px; padding: 14px 12px; background: var(--bg); color: var(--ink); font: inherit; cursor: pointer; }
 .dname { font-weight: 600; } .dcount { color: var(--muted); font-size: .9rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
-body.hist .scanfab { display: none; }
+body.hist .btn.voice { gap: 6px; border-color: var(--blue); color: var(--ink); }
+.sbtn { display: inline-flex; align-items: center; gap: 6px; }
+.sheet-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.voicebox { display: flex; align-items: flex-start; gap: 10px; padding: 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); font-size: 1rem; }
+.voicebox .dot { flex: none; width: 14px; height: 14px; margin-top: 4px; border-radius: 50%; background: var(--muted); }
+.voicebox.on .dot { background: var(--red); animation: pulse 1s ease-in-out infinite; }
+.voicebox.err { color: var(--danger); }
+@keyframes pulse { 50% { transform: scale(1.4); opacity: .6; } }
+@media (prefers-reduced-motion: reduce) { .voicebox.on .dot { animation: none; } }
+.scanfab { display: none; }
 body.hist .panel { padding-bottom: calc(20px + var(--safe-b)); }
 .scanfab { position: fixed; z-index: 7; left: 14px; right: 14px; bottom: calc(14px + var(--safe-b)); margin: 0 auto; max-width: 480px;
   display: flex; align-items: center; justify-content: center; gap: 10px; padding: 16px; border: 0; border-radius: 14px;
