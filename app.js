@@ -6,8 +6,27 @@
   // ---------- données ----------
   let stops = load();
   let selected = null, me = null, editing = null, sessionCount = 0, lastAdded = null;
+  let viewDay = null, showDays = false;   // historique : journée affichée / liste des journées
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch { return []; } }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(stops)); } catch {} }
+  const dayOf = t => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const today = () => dayOf(Date.now());
+  const dayKey = s => s.day || dayOf(s.created || Date.now());
+  let histTimer = null;
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(stops)); } catch {}
+    // copie de la journée en cours dans l'historique (regroupée pour ne pas écrire à chaque geste)
+    clearTimeout(histTimer);
+    histTimer = setTimeout(() => History2.put(today(), stops.filter(s => dayKey(s) === today())).catch(() => {}), 800);
+  }
+  // Nouvelle journée : les livraisons des jours passés vont dans l'historique, la tournée repart à zéro
+  async function rollover() {
+    const old = stops.filter(s => dayKey(s) !== today());
+    if (!old.length) return;
+    const byDay = {}; old.forEach(s => (byDay[dayKey(s)] = byDay[dayKey(s)] || []).push(s));
+    try { for (const d of Object.keys(byDay)) await History2.merge(d, byDay[d]); }
+    catch { return; }   // si l'historique n'est pas disponible, on ne perd rien : on garde tout dans la tournée
+    stops = stops.filter(s => dayKey(s) === today()); save(); render();
+  }
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const sorted = () => [...stops].sort((a, b) => (a.order ?? 1e9) - (b.order ?? 1e9) || a.created - b.created);
   const addrText = s => [(s.unit ? s.unit + "-" : "") + s.street, s.city, s.postal].filter(Boolean).join(", ");
@@ -19,7 +38,7 @@
     if (dup) return { dup };
     const s = {
       id: newId(), street: a.street, unit: a.unit || "", city: a.city || "", postal: a.postal || "", name: a.name || "",
-      lat: null, lon: null, geo: "pending", done: false, created: Date.now(),
+      lat: null, lon: null, geo: "pending", done: false, created: Date.now(), day: today(),
       order: stops.reduce((m, x) => Math.max(m, x.order || 0), 0) + 1
     };
     stops.push(s); save(); geocodeLater(s.id); render();
@@ -76,9 +95,10 @@
       L.marker([s.lat, s.lon], { icon, zIndexOffset: selected === s.id ? 1000 : 0 }).on("click", () => select(s.id, true)).addTo(layer);
     });
   }
-  function fit() {
-    const pts = stops.filter(hasGeo).map(s => [s.lat, s.lon]);
-    if (me) pts.push([me.lat, me.lon]);
+  function fit() { if (viewDay) fitTo(viewDay.stops); else fitTo(stops, true); }
+  function fitTo(list, withMe) {
+    const pts = list.filter(hasGeo).map(s => [s.lat, s.lon]);
+    if (withMe && me) pts.push([me.lat, me.lon]);
     if (pts.length === 1) map.setView(pts[0], 15); else if (pts.length) map.fitBounds(pts, { padding: [50, 50], paddingBottomRight: [0, window.innerHeight * 0.42] });
   }
   $("fitBtn").onclick = fit;
@@ -99,10 +119,18 @@
   }
 
   function render() {
-    const list = sorted();
+    const hist = !!viewDay;
+    document.body.classList.toggle("hist", hist || showDays);
+    $("histBar").hidden = !(hist || showDays);
+    $("todayHead").hidden = hist || showDays;
+    $("days").hidden = !showDays;
+    $("list").hidden = showDays;
+    $("histTitle").textContent = showDays ? "Historique" : hist ? niceDay(viewDay.date) : "";
+    if (showDays) { $("empty").hidden = true; renderDays(); drawMap([]); return; }
+    const list = hist ? [...viewDay.stops].sort((a, b) => (a.order ?? 1e9) - (b.order ?? 1e9) || a.created - b.created) : sorted();
     const todo = list.filter(s => !s.done);
     $("nTodo").textContent = todo.length; $("nDone").textContent = list.length - todo.length;
-    $("empty").hidden = list.length > 0;
+    $("empty").hidden = hist || list.length > 0;
     $("clearBtn").hidden = !list.length;
     $("optBtn").disabled = todo.filter(hasGeo).length < 3;
 
@@ -129,6 +157,13 @@
         w.textContent = s.geo === "pending" ? "Recherche de la position…" : s.geo === "approx" ? "Position approximative (code postal)" : "Pas trouvée sur la carte. Vérifie l'adresse.";
         info.append(w);
       }
+      if (hist) {
+        const w = document.createElement("div"); w.className = "sub";
+        w.textContent = s.done ? "Livré" + (s.doneAt ? " à " + new Date(s.doneAt).toLocaleTimeString("fr-CA", { hour: "2-digit", minute: "2-digit" }) : "") : "Pas livré";
+        info.append(w); li.append(num, info);
+        li.addEventListener("click", () => { selected = s.id; render(); if (hasGeo(s)) map.setView([s.lat, s.lon], Math.max(map.getZoom(), 15)); });
+        ol.append(li); return;
+      }
       const acts = document.createElement("div"); acts.className = "acts";
       const go = document.createElement("a"); go.className = "btn primary"; go.textContent = "Y aller"; go.target = "_blank"; go.rel = "noopener";
       go.href = "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + encodeURIComponent(navAddr(s));
@@ -143,6 +178,31 @@
     });
     drawMap(list);
   }
+  // ---------- historique ----------
+  const niceDay = d => { const [y, m, j] = d.split("-").map(Number); const t = new Date(y, m - 1, j).toLocaleDateString("fr-CA", { weekday: "long", day: "numeric", month: "long", year: "numeric" }); return t.charAt(0).toUpperCase() + t.slice(1); };
+  async function renderDays() {
+    const ul = $("days"); ul.textContent = "";
+    let days = [];
+    try { days = (await History2.all()).filter(d => d.stops && d.stops.length); } catch {}
+    if (!showDays) return;
+    ul.textContent = "";
+    days.sort((a, b) => b.date.localeCompare(a.date));
+    if (!days.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = "Aucune journée gardée pour l'instant. Tes journées s'ajoutent ici toutes seules."; ul.append(p); return; }
+    days.forEach(d => {
+      const done = d.stops.filter(s => s.done).length;
+      const li = document.createElement("li"); li.className = "day";
+      const b = document.createElement("button"); b.type = "button";
+      const t = document.createElement("span"); t.className = "dname"; t.textContent = niceDay(d.date) + (d.date === today() ? " (aujourd'hui)" : "");
+      const c = document.createElement("span"); c.className = "dcount"; c.textContent = done + (done > 1 ? " livrés" : " livré") + " sur " + d.stops.length;
+      b.append(t, c); b.onclick = () => openDay(d); li.append(b); ul.append(li);
+    });
+  }
+  function openDay(d) { viewDay = d; showDays = false; selected = null; render(); fitTo(d.stops); }
+  function closeHistory() { viewDay = null; showDays = false; selected = null; render(); fit(); }
+  $("histBtn").onclick = () => { showDays = true; viewDay = null; render(); };
+  $("backBtn").onclick = () => { if (viewDay) { viewDay = null; showDays = true; render(); } else closeHistory(); };
+  $("todayBtn").onclick = closeHistory;
+
   function btn(label, fn) { const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = label; b.onclick = fn; return b; }
 
   $("grip").onclick = () => {
@@ -221,7 +281,9 @@
   let tt = null;
   function toast(t) { const el = $("toast"); el.textContent = t; el.hidden = false; clearTimeout(tt); tt = setTimeout(() => el.hidden = true, 3500); }
 
-  render(); fit();
+  render(); fit(); rollover().then(fit);
+  // si l'app reste ouverte pendant la nuit
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) rollover(); });
   // Prépare la lecture en arrière-plan pour que le premier scan soit rapide
   setTimeout(() => Scanner.preload(), 2500);
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

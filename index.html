@@ -27,14 +27,21 @@
 
 <section class="panel" id="panel">
   <button class="grip" id="grip" type="button" aria-label="Agrandir ou réduire la liste"><span></span></button>
-  <div class="panel-head">
+  <div class="histbar" id="histBar" hidden>
+    <button class="btn" id="backBtn" type="button">← Retour</button>
+    <h2 id="histTitle"></h2>
+    <button class="btn ghost" id="todayBtn" type="button">Aujourd'hui</button>
+  </div>
+  <div class="panel-head" id="todayHead">
     <a class="btn primary" id="routeBtn" target="_blank" rel="noopener">Itinéraire</a>
     <button class="btn" id="optBtn" type="button">Optimiser l'ordre</button>
     <button class="btn" id="typeBtn" type="button">Taper une adresse</button>
+    <button class="btn" id="histBtn" type="button">Historique</button>
     <button class="btn ghost danger" id="clearBtn" type="button">Vider</button>
   </div>
   <p class="empty" id="empty">Aucun colis pour l'instant. Touche <b>Scanner</b> et vise l'adresse du destinataire : elle s'ajoute toute seule.</p>
   <ol class="list" id="list"></ol>
+  <ul class="list" id="days" hidden></ul>
 </section>
 
 <button class="scanfab" id="scanBtn" type="button">
@@ -83,6 +90,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.0/dist/tesseract.min.js"></script>
 <script src="parse.js"></script>
+<script src="history.js"></script>
 <script src="scanner.js"></script>
 <script src="app.js"></script>
 </body>

@@ -1,6 +1,6 @@
 // Garde l'app disponible même avec un signal faible.
-const VERSION = "v3";
-const SHELL = ["./", "index.html", "style.css", "app.js", "scanner.js", "parse.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
+const VERSION = "v4";
+const SHELL = ["./", "index.html", "style.css", "app.js", "scanner.js", "parse.js", "history.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 const LIBS = ["unpkg.com", "cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com"];
 
 self.addEventListener("install", e => { e.waitUntil(caches.open("shell-" + VERSION).then(c => c.addAll(SHELL))); self.skipWaiting(); });
