@@ -39,11 +39,13 @@ body.hist .histtop { display: none; }
 .mapbtns { position: fixed; right: 12px; top: calc(80px + var(--safe-t)); z-index: 5; display: flex; flex-direction: column; gap: 8px; }
 .round { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 1.3rem; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
 
-.pin { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 15px var(--display);
-  background: var(--todo); border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+/* épingles en goutte, comme Google Maps */
+.pin { width: 32px; height: 32px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); display: grid; place-items: center;
+  background: var(--todo); border: 2px solid #fff; box-shadow: -2px 3px 6px rgba(0,0,0,.35); transition: transform .12s; }
+.pin span { transform: rotate(45deg); color: #fff; font: 700 15px var(--display); line-height: 1; }
 .pin.done { background: var(--done); }
 .pin.approx { border-style: dashed; }
-.pin.sel { outline: 3px solid var(--red); }
+.pin.sel { background: var(--red); transform: rotate(-45deg) scale(1.25); }
 .me { width: 18px; height: 18px; border-radius: 50%; background: #2a7fff; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(42,127,255,.25); }
 
 .panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--surface); border-radius: 16px 16px 0 0;

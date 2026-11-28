@@ -82,7 +82,11 @@
 
   // ---------- carte ----------
   const map = L.map("map", { zoomControl: false, attributionControl: true }).setView([46.81, -71.21], 11);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+  // Fond de carte style Google Maps (CARTO Voyager) ; version sombre si le téléphone est en mode sombre
+  const darkQ = window.matchMedia("(prefers-color-scheme: dark)");
+  const tileUrl = () => "https://{s}.basemaps.cartocdn.com/rastertiles/" + (darkQ.matches ? "dark_all" : "voyager") + "/{z}/{x}/{y}{r}.png";
+  const tiles = L.tileLayer(tileUrl(), { maxZoom: 20, subdomains: "abcd", attribution: "© OpenStreetMap © CARTO" }).addTo(map);
+  darkQ.addEventListener?.("change", () => tiles.setUrl(tileUrl()));
   const layer = L.layerGroup().addTo(map);
   let meMarker = null;
 
@@ -91,7 +95,7 @@
     list.forEach((s, i) => {
       if (!hasGeo(s)) return;
       const cls = "pin" + (s.done ? " done" : "") + (s.geo === "approx" ? " approx" : "") + (selected === s.id ? " sel" : "");
-      const icon = L.divIcon({ className: "", html: `<div class="${cls}">${i + 1}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] });
+      const icon = L.divIcon({ className: "", html: `<div class="${cls}"><span>${i + 1}</span></div>`, iconSize: [32, 32], iconAnchor: [16, 39] });
       L.marker([s.lat, s.lon], { icon, zIndexOffset: selected === s.id ? 1000 : 0 }).on("click", () => select(s.id, true)).addTo(layer);
     });
   }
