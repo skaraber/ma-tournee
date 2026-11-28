@@ -104,6 +104,9 @@ body.placing .scanfab, body.placing .histtop { display: none; }
 .linkbtn { border: 0; background: none; color: var(--todo); font: 600 .85rem var(--body); text-decoration: underline; padding: 2px 0; cursor: pointer; }
 .diagtext { white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.45 ui-monospace, Menlo, Consolas, monospace; background: var(--bg);
   border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 55vh; overflow-y: auto; margin: 0; }
+.msg { margin: 0; color: var(--muted); font-size: .92rem; }
+.msg.err { color: var(--danger); font-weight: 600; }
+.msg.ok { color: var(--done); font-weight: 600; }
 .scanfab { display: none; }
 body.hist .panel { padding-bottom: calc(20px + var(--safe-b)); }
 .scanfab { position: fixed; z-index: 7; left: 14px; right: 14px; bottom: calc(14px + var(--safe-b)); margin: 0 auto; max-width: 480px;

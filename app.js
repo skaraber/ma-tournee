@@ -70,7 +70,7 @@
       glog("Recherche : " + [s.street, s.city, s.postal].filter(Boolean).join(", "));
       try {
         const r = await geocode(s);
-        glog(r ? "→ Point placé (" + (r.source === "aq" ? "Adresses Québec" : "OpenStreetMap") + (r.precise ? ", numéro exact" : ", approximatif") + ") : " + r.lat.toFixed(5) + ", " + r.lon.toFixed(5) : "→ Aucun résultat sûr");
+        glog(r ? "→ Point placé (" + (r.source === "google" ? "Google" : "OpenStreetMap") + (r.precise ? ", numéro exact" : ", approximatif") + ") : " + r.lat.toFixed(5) + ", " + r.lon.toFixed(5) : "→ Aucun résultat sûr");
         update(id, r ? { lat: r.lat, lon: r.lon, geo: r.precise ? "exact" : "approx", src: r.source || "osm", street: r.street || s.street, city: r.city || s.city } : { geo: "none" });
       } catch (e) { glog("→ Erreur : " + (e && e.message || e)); update(id, { geo: "none" }); }
       curLog = null;
@@ -139,79 +139,21 @@
     return null;
   }
 
-  // Conversion des coordonnées : Lambert du Québec (EPSG:32198, NAD83) et Web Mercator (EPSG:3857) → latitude/longitude
-  const Proj = (() => {
-    const a = 6378137, f = 1 / 298.257222101, e = Math.sqrt(2 * f - f * f), R = Math.PI / 180;
-    const m = p => Math.cos(p) / Math.sqrt(1 - e * e * Math.sin(p) ** 2);
-    const t = p => Math.tan(Math.PI / 4 - p / 2) / ((1 - e * Math.sin(p)) / (1 + e * Math.sin(p))) ** (e / 2);
-    const p1 = 60 * R, p2 = 46 * R, p0 = 44 * R, l0 = -68.5 * R;
-    const n = (Math.log(m(p1)) - Math.log(m(p2))) / (Math.log(t(p1)) - Math.log(t(p2)));
-    const F = m(p1) / (n * t(p1) ** n), r0 = a * F * t(p0) ** n;
-    function lccToLatLon(x, y) {
-      const r = Math.sign(n) * Math.hypot(x, r0 - y), th = Math.atan2(x, r0 - y);
-      const tt = (r / (a * F)) ** (1 / n);
-      let p = Math.PI / 2 - 2 * Math.atan(tt);
-      for (let i = 0; i < 8; i++) p = Math.PI / 2 - 2 * Math.atan(tt * ((1 - e * Math.sin(p)) / (1 + e * Math.sin(p))) ** (e / 2));
-      return { lat: p / R, lon: (th / n + l0) / R };
+  // ---------- Recherche Google (si une clé est entrée) ----------
+  async function google(street, city, postal) {
+    if (!googleOn) return null;
+    const line = [street, city, postal, "QC"].filter(Boolean).join(", ");
+    let res;
+    try { res = await MapView.geocodeGoogle(line, me || stops.find(hasGeo)); }
+    catch (e) { glog("Google : erreur — " + (e && (e.code || e.message) || e)); return null; }
+    glog("Google (" + line + ") : " + res.length + " résultat(s)" + res.slice(0, 3).map(r => "\n      • " + r.text + " — " + r.type + (r.partial ? " — partiel" : "")).join(""));
+    const num = civic(street);
+    for (const r of res) {
+      if (r.road && !roadOk(street, r.road)) continue;                       // pas la bonne rue
+      const exact = !!num && r.number.replace(/\D/g, "") === num && (r.type === "ROOFTOP" || r.type === "RANGE_INTERPOLATED");
+      if (!r.road && !exact) continue;
+      return { lat: r.lat, lon: r.lon, house: exact, city: r.city, postal: r.postal };
     }
-    function latLonToLcc(lat, lon) {
-      const r = a * F * t(lat * R) ** n, th = n * (lon * R - l0);
-      return { x: r * Math.sin(th), y: r0 - r * Math.cos(th) };
-    }
-    const mercToLatLon = (x, y) => ({ lat: (2 * Math.atan(Math.exp(y / 6378137)) - Math.PI / 2) / R, lon: x / 6378137 / R });
-    return { lccToLatLon, latLonToLcc, mercToLatLon };
-  })();
-
-  // ---------- Adresses Québec : registre officiel des adresses du gouvernement du Québec ----------
-  // (gratuit, sans clé ; tenu à jour avec les municipalités). Service ArcGIS « findAddressCandidates ».
-  const AQ = [
-    "https://servicescarto.mrnf.gouv.qc.ca/pes/rest/services/Territoire/Adresse_Geocodage/GeocodeServer",
-    "https://servicescarto.mern.gouv.qc.ca/pes/rest/services/Territoire/AdressesQuebec_Geocodage/GeocodeServer"
-  ];
-  let aqDown = 0, aqWhy = "";   // si le service ne répond pas, on ne le réessaie pas à chaque adresse (1 minute)
-  // Appel direct ; si le navigateur le bloque, appel « JSONP » (que ces serveurs gouvernementaux acceptent)
-  function getJson(url) {
-    return fetchT(url, 7000).then(r => { if (!r.ok) throw new Error("http " + r.status); return r.json(); }).catch(e => { glog("Adresses Québec : accès direct impossible (" + (e && e.name === "AbortError" ? "délai dépassé" : (e && e.name ? e.name + " : " : "") + (e && e.message || e)) + "), 2e essai par une autre méthode"); return new Promise((res, rej) => {
-      const cb = "__aq" + Math.random().toString(36).slice(2);
-      const sc = document.createElement("script");
-      const done = () => { delete window[cb]; sc.remove(); clearTimeout(t); };
-      const t = setTimeout(() => { done(); rej(new Error("délai dépassé")); }, 6000);
-      window[cb] = j => { done(); res(j); };
-      sc.onerror = () => { done(); rej(new Error("serveur injoignable")); };
-      sc.src = url + "&callback=" + cb; document.head.append(sc);
-    }); });
-  }
-  async function adressesQuebec(street, city, postal) {
-    if (Date.now() < aqDown) { glog("Adresses Québec : pas essayé (échec il y a moins d'une minute : " + aqWhy + ")"); return null; }
-    const line = [street, city, postal].filter(Boolean).join(", ");
-    for (const base of AQ) {
-      try {
-        const u = base + "/findAddressCandidates?f=json&outSR=4326&maxLocations=5&outFields=*&SingleLine=" + encodeURIComponent(line);
-        const j = await getJson(u);
-        const cands = (j && j.candidates) || [];
-        const wkid = j?.spatialReference?.latestWkid || j?.spatialReference?.wkid;
-        glog("Adresses Québec (" + base.split("/")[2] + ") : " + (j && j.error ? "erreur " + JSON.stringify(j.error).slice(0, 120) : cands.length + " résultat(s), système " + wkid) +
-          cands.slice(0, 3).map(c => "\n      • " + c.address + " — score " + Math.round(c.score) + " — x " + c.location?.x + ", y " + c.location?.y + (c.attributes?.Addr_type ? " — " + c.attributes.Addr_type : "")).join(""));
-        for (const c of cands.sort((a, b) => (b.score || 0) - (a.score || 0))) {
-          if ((c.score || 0) < 75 || !c.location) continue;
-          const addr = c.address || c.attributes?.Match_addr || "";
-          // la rue doit être la bonne ; le numéro civique doit y être pour une position exacte
-          const road = addr.split(",")[0].replace(/^\d+[A-Za-z]?(-\d+)?\s+/, "");
-          if (!roadOk(street, road)) continue;
-          let lat = c.location.y, lon = c.location.x;
-          // le service peut répondre dans son propre système : Lambert du Québec (32198) ou Web Mercator (3857)
-          if (wkid === 32198) ({ lat, lon } = Proj.lccToLatLon(c.location.x, c.location.y));
-          else if (wkid === 3857 || wkid === 102100) ({ lat, lon } = Proj.mercToLatLon(c.location.x, c.location.y));
-          else if (wkid && wkid !== 4326 && wkid !== 4269) { glog("   système de coordonnées inconnu (" + wkid + "), réponse ignorée"); continue; }
-          if (!(lat > 44 && lat < 63 && lon > -80 && lon < -56)) continue;   // hors Québec : réponse suspecte
-          const num = civic(street), typ = String(c.attributes?.Addr_type || "");
-          const exact = !!num && new RegExp("^\\s*" + num + "\\b").test(addr) && !/locality|postal|street ?name|streetname/i.test(typ);
-          return { lat, lon, house: exact };
-        }
-        return null;   // le service a répondu, mais rien de sûr
-      } catch (e) { aqWhy = (e && e.message || String(e)); glog("Adresses Québec (" + base.split("/")[2] + ") : échec — " + aqWhy); }
-    }
-    aqDown = Date.now() + 60 * 1000;
     return null;
   }
 
@@ -230,14 +172,16 @@
     }
     const near = me ? { viewbox: [me.lon - 0.4, me.lat + 0.3, me.lon + 0.4, me.lat - 0.3].join(","), bounded: 1 } : {};
     const ok = r => r && { lat: r.lat, lon: r.lon, precise: r.house, street, city };
-    // 0) registre officiel du Québec d'abord (le plus à jour, surtout en région)
-    try {
-      for (const v of streetVariants(street)) {
-        const r = await adressesQuebec(v, city, s.postal);
-        if (r) return { ...ok(r), source: "aq" };
-        if (Date.now() < aqDown) break;
+    // 0) Google d'abord (si une clé est entrée) : numéros à jour partout
+    {
+      const r = await google(street, city, s.postal);
+      if (r) {
+        // ville restée à la fin du nom de rue (« 5 rue des Flandres Rimouski ») : Google confirme la ville, on la retire de la rue
+        const c = city || r.city || "";
+        if (c && street.toLowerCase().endsWith(" " + c.toLowerCase())) street = street.slice(0, -c.length).trim();
+        return { lat: r.lat, lon: r.lon, precise: r.house, street, city: c, source: "google" };
       }
-    } catch {}
+    }
     // 1) recherche précise (rue + ville + code postal)
     if (city || s.postal) { const r = await nominatim({ street, city, postalcode: s.postal }, street); if (r) return ok(r); await pause(1100); }
     // 2) variantes du nom de rue (« rue », traits d'union)
@@ -262,54 +206,52 @@
   // adresses pas trouvées avant : on réessaie avec la recherche améliorée
   stops.filter(s => s.geo === "none" || s.geo === "pending").forEach(s => { s.geo = "pending"; geocodeLater(s.id); });
 
-  // ---------- carte ----------
-  const map = L.map("map", { zoomControl: false, attributionControl: true }).setView([46.81, -71.21], 11);
-  // Fond de carte style Google Maps : OpenFreeMap (gratuit, sans clé), version sombre si le téléphone est en mode sombre.
-  // Si ça ne charge pas (pas de WebGL, service en panne), on revient à la carte OpenStreetMap classique.
-  const darkQ = window.matchMedia("(prefers-color-scheme: dark)");
-  const styleUrl = () => "https://tiles.openfreemap.org/styles/" + (darkQ.matches ? "dark" : "liberty");
-  let base = null, fellBack = false;
-  function useOsm() {
-    if (fellBack) return; fellBack = true;
-    if (base) map.removeLayer(base);
-    base = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+  // ---------- carte (Google si une clé est entrée, sinon la carte gratuite) ----------
+  let view = MapView.leaflet($("map"));
+  let googleOn = false;
+  const GKEY = "ma-tournee.googleKey";
+  const getKey = () => { try { return localStorage.getItem(GKEY) || ""; } catch { return ""; } };
+  function onMapClick(lat, lon) {
+    if (!placing) return;
+    const id = placing; stopPlacing();
+    update(id, { lat, lon, geo: "manual" });
+    toast("Point déplacé.");
   }
-  try {
-    const c = document.createElement("canvas");
-    if (!L.maplibreGL || !window.maplibregl || !(c.getContext("webgl2") || c.getContext("webgl"))) throw 0;
-    base = L.maplibreGL({ style: styleUrl(), attribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © OpenStreetMap' }).addTo(map);
-    const gl = base.getMaplibreMap();
-    let loaded = false;
-    gl.once("load", () => { loaded = true; });
-    gl.on("error", () => { if (!loaded) useOsm(); });
-    setTimeout(() => { if (!loaded) useOsm(); }, 12000);
-    darkQ.addEventListener?.("change", () => { if (!fellBack) gl.setStyle(styleUrl()); });
-  } catch { useOsm(); }
-  const layer = L.layerGroup().addTo(map);
-  let meMarker = null;
+  view.onClick(onMapClick);
+  async function startGoogle(key) {
+    await MapView.loadGoogle(key);
+    if (MapView.googleRefused()) throw new Error("clé refusée");
+    if (!googleOn) {
+      view.destroy();
+      view = MapView.googleMap($("map"), me ? { lat: me.lat, lng: me.lon } : null);
+      view.onClick(onMapClick);
+      googleOn = true;
+      if (me) view.me(me.lat, me.lon);
+      render(); fit();
+    }
+  }
+  // Google a refusé la clé après coup : on revient à la carte gratuite
+  window.addEventListener("google-key-refused", () => {
+    if (googleOn) { view.destroy(); view = MapView.leaflet($("map")); view.onClick(onMapClick); googleOn = false; render(); fit(); }
+    keyStatus("Google a refusé cette clé. Vérifie la clé et ses restrictions (site https://skaraber.github.io/* et les 2 API).", "err");
+  });
 
   function drawMap(list) {
-    layer.clearLayers();
-    list.forEach((s, i) => {
-      if (!hasGeo(s)) return;
-      const cls = "pin" + (s.done ? " done" : "") + (s.geo === "approx" ? " approx" : "") + (selected === s.id ? " sel" : "");
-      const icon = L.divIcon({ className: "", html: `<div class="${cls}"><span>${i + 1}</span></div>`, iconSize: [32, 32], iconAnchor: [16, 39] });
-      L.marker([s.lat, s.lon], { icon, zIndexOffset: selected === s.id ? 1000 : 0 }).on("click", () => select(s.id, true)).addTo(layer);
-    });
+    view.pins(list.map((s, i) => hasGeo(s) && { lat: s.lat, lon: s.lon, label: i + 1, done: s.done, approx: s.geo === "approx", sel: selected === s.id, onClick: () => select(s.id, true) }).filter(Boolean));
   }
   function fit() { if (viewDay) fitTo(viewDay.stops); else fitTo(stops, true); }
   function fitTo(list, withMe) {
     const pts = list.filter(hasGeo).map(s => [s.lat, s.lon]);
     if (withMe && me) pts.push([me.lat, me.lon]);
-    if (pts.length === 1) map.setView(pts[0], 15); else if (pts.length) map.fitBounds(pts, { padding: [50, 50], paddingBottomRight: [0, window.innerHeight * 0.42] });
+    view.fit(pts, window.innerHeight * 0.5);
   }
   $("fitBtn").onclick = fit;
-  $("meBtn").onclick = () => { if (me) map.setView([me.lat, me.lon], 16); else toast("Position pas encore disponible. Autorise la localisation."); };
+  $("meBtn").onclick = () => { if (me) view.setView(me.lat, me.lon, 16); else toast("Position pas encore disponible. Autorise la localisation."); };
+  let firstFix = true;
   if (navigator.geolocation) navigator.geolocation.watchPosition(p => {
     me = { lat: p.coords.latitude, lon: p.coords.longitude };
-    const icon = L.divIcon({ className: "", html: '<div class="me"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
-    if (!meMarker) { meMarker = L.marker([me.lat, me.lon], { icon, interactive: false }).addTo(map); if (!stops.some(hasGeo)) map.setView([me.lat, me.lon], 14); }
-    else meMarker.setLatLng([me.lat, me.lon]);
+    view.me(me.lat, me.lon);
+    if (firstFix) { firstFix = false; if (!stops.some(hasGeo)) view.setView(me.lat, me.lon, 14); }
   }, () => {}, { enableHighAccuracy: true, maximumAge: 15000 });
 
   // ---------- liste ----------
@@ -317,7 +259,7 @@
     selected = id; render();
     const s = stops.find(x => x.id === id);
     if (fromMap) { document.getElementById("stop-" + id)?.scrollIntoView({ behavior: "smooth", block: "center" }); }
-    else if (s && hasGeo(s)) { setBig(false); map.setView([s.lat, s.lon], Math.max(map.getZoom(), 15)); }
+    else if (s && hasGeo(s)) { setBig(false); view.setView(s.lat, s.lon, Math.max(view.getZoom(), 15)); }
   }
 
   function render() {
@@ -358,7 +300,7 @@
         const w = document.createElement("div"); w.className = "sub geoline" + (s.geo === "none" ? " warn" : "");
         const t = document.createElement("span");
         t.textContent = s.geo === "pending" ? "Recherche de la position…" : s.geo === "approx" ? "Position approximative" : s.geo === "none" ? "Pas trouvée sur la carte." :
-          s.geo === "manual" ? "Point placé à la main" : "Position : " + (s.src === "aq" ? "Adresses Québec" : "OpenStreetMap");
+          s.geo === "manual" ? "Point placé à la main" : "Position : " + (s.src === "google" ? "Google" : "OpenStreetMap");
         const d = document.createElement("button"); d.type = "button"; d.className = "linkbtn"; d.textContent = "Détail";
         d.onclick = () => showDiag(s);
         w.append(t, d); info.append(w);
@@ -367,7 +309,7 @@
         const w = document.createElement("div"); w.className = "sub";
         w.textContent = s.done ? "Livré" + (s.doneAt ? " à " + new Date(s.doneAt).toLocaleTimeString("fr-CA", { hour: "2-digit", minute: "2-digit" }) : "") : "Pas livré";
         info.append(w); li.append(num, info);
-        li.addEventListener("click", () => { selected = s.id; render(); if (hasGeo(s)) map.setView([s.lat, s.lon], Math.max(map.getZoom(), 15)); });
+        li.addEventListener("click", () => { selected = s.id; render(); if (hasGeo(s)) view.setView(s.lat, s.lon, Math.max(view.getZoom(), 15)); });
         ol.append(li); return;
       }
       const acts = document.createElement("div"); acts.className = "acts";
@@ -414,17 +356,11 @@
   let placing = null;
   function startPlacing(s) {
     placing = s.id; setBig(false);
-    if (hasGeo(s)) map.setView([s.lat, s.lon], Math.max(map.getZoom(), 16));
+    if (hasGeo(s)) view.setView(s.lat, s.lon, Math.max(view.getZoom(), 16));
     document.body.classList.add("placing");
     $("placeBar").hidden = false; $("placeText").textContent = "Touche la carte à l'endroit exact du " + (s.unit ? s.unit + "-" : "") + s.street;
   }
   function stopPlacing() { placing = null; document.body.classList.remove("placing"); $("placeBar").hidden = true; }
-  map.on("click", e => {
-    if (!placing) return;
-    const id = placing; stopPlacing();
-    update(id, { lat: e.latlng.lat, lon: e.latlng.lng, geo: "manual" });
-    toast("Point déplacé.");
-  });
   $("placeCancel").onclick = stopPlacing;
 
   function showDiag(s) {
@@ -432,11 +368,39 @@
     $("diagText").textContent = [(s.unit ? s.unit + "-" : "") + s.street + ", " + [s.city, s.postal].filter(Boolean).join(" "),
       "État : " + s.geo + (s.src ? " (" + s.src + ")" : "") + (hasGeo(s) ? " — " + s.lat.toFixed(5) + ", " + s.lon.toFixed(5) : ""), "",
       ...(lines && lines.length ? lines : ["Pas de recherche faite depuis l'ouverture de l'app. Touche « Chercher de nouveau »."])].join("\n");
-    $("diagRetry").onclick = () => { aqDown = 0; update(s.id, { geo: "pending" }); geocodeLater(s.id, true); $("diag").hidden = true; toast("Recherche relancée."); };
+    $("diagRetry").onclick = () => { update(s.id, { geo: "pending" }); geocodeLater(s.id, true); $("diag").hidden = true; toast("Recherche relancée."); };
     $("diag").hidden = false;
   }
   $("diagClose").onclick = () => { $("diag").hidden = true; };
   $("diagCopy").onclick = () => { navigator.clipboard?.writeText($("diagText").textContent).then(() => toast("Copié."), () => {}); };
+
+  // ---------- Réglages : clé Google ----------
+  function keyStatus(t, cls) { const el = $("keyStatus"); el.textContent = t; el.className = "msg" + (cls ? " " + cls : ""); }
+  $("setBtn").onclick = () => {
+    $("fKey").value = getKey();
+    keyStatus(googleOn ? "Google est actif : carte Google et recherche d'adresses Google." : getKey() ? "Clé entrée, mais Google n'est pas actif." : "Aucune clé : carte gratuite.");
+    $("settings").hidden = false;
+  };
+  $("setClose").onclick = () => { $("settings").hidden = true; };
+  $("keyRemove").onclick = () => { try { localStorage.removeItem(GKEY); } catch {} $("fKey").value = ""; keyStatus("Clé retirée. Rouvre l'app pour revenir à la carte gratuite."); };
+  $("keySave").onclick = async () => {
+    const k = $("fKey").value.trim();
+    if (!/^AIza[0-9A-Za-z_\-]{30,}$/.test(k)) { keyStatus("Ça ne ressemble pas à une clé Google (elle commence par « AIza » et fait environ 39 caractères).", "err"); return; }
+    try { localStorage.setItem(GKEY, k); } catch {}
+    keyStatus("Vérification de la clé…");
+    try {
+      await startGoogle(k);
+      const test = await MapView.geocodeGoogle("Rimouski, QC");
+      if (!test.length) throw new Error("recherche vide");
+      keyStatus("✓ Clé acceptée. La carte et la recherche Google sont actives. Je replace tes adresses avec Google.", "ok");
+      stops.filter(x => x.geo !== "manual").forEach(x => { x.geo = "pending"; geocodeLater(x.id); }); save(); render();
+    } catch (e) {
+      const m = String(e && (e.code || e.message) || e);
+      keyStatus(/REQUEST_DENIED|refus/i.test(m) ? "Google a refusé la clé. Vérifie : facturation activée, « Geocoding API » et « Maps JavaScript API » activées, site https://skaraber.github.io/* autorisé." :
+        "Google n'a pas répondu (" + m + "). Vérifie ta connexion et réessaie.", "err");
+    }
+  };
+  if (getKey()) startGoogle(getKey()).catch(() => {});
 
   function btn(label, fn) { const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = label; b.onclick = fn; return b; }
 

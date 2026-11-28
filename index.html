@@ -29,6 +29,7 @@
 <div class="mapbtns">
   <button class="round" id="fitBtn" type="button" title="Voir tous les arrêts" aria-label="Voir tous les arrêts">⤢</button>
   <button class="round" id="meBtn" type="button" title="Ma position" aria-label="Ma position">◎</button>
+  <button class="round" id="setBtn" type="button" title="Réglages" aria-label="Réglages">⚙</button>
 </div>
 
 <section class="panel" id="panel">
@@ -110,6 +111,23 @@
   </div>
 </div>
 
+<div class="sheet-bg" id="settings" hidden>
+  <div class="sheet">
+    <h2>Réglages</h2>
+    <div class="field">
+      <label for="fKey">Clé Google (commence par AIza…)</label>
+      <input id="fKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Colle ta clé ici">
+    </div>
+    <p class="msg" id="keyStatus"></p>
+    <p class="msg">Avec une clé Google, l'app affiche la vraie carte de Google et trouve les adresses avec Google. Sans clé, elle utilise la carte gratuite.</p>
+    <div class="acts">
+      <button class="btn ghost danger" id="keyRemove" type="button">Retirer la clé</button>
+      <button class="btn" id="setClose" type="button">Fermer</button>
+      <button class="btn primary" id="keySave" type="button">Enregistrer</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -118,6 +136,7 @@
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.0/dist/tesseract.min.js"></script>
 <script src="parse.js"></script>
 <script src="history.js"></script>
+<script src="mapview.js"></script>
 <script src="voice.js"></script>
 <script src="scanner.js"></script>
 <script src="app.js"></script>
