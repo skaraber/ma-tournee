@@ -73,22 +73,55 @@
     const res = await fetch(u); if (!res.ok) throw new Error("geo " + res.status);
     const j = await res.json(); return j[0] ? { lat: +j[0].lat, lon: +j[0].lon } : null;
   }
+  // Variantes du nom de rue : « 51 notre dame est » → « 51 rue Notre-Dame Est »
+  const STREET_TYPE = /\b(rue|av|ave|avenue|boul|boulevard|bd|blvd|ch|chemin|rang|route|rte|place|pl|montée|côte|cote|allée|terrasse|impasse|croissant|crois|promenade|prom|street|st|road|rd|drive|dr|way|lane|carré|parc|sentier|autoroute)\b/i;
+  function streetVariants(st) {
+    const m = String(st).match(/^(\d+[A-Za-z]?)\s+(.*)$/); if (!m) return [st];
+    const num = m[1];
+    const rest = m[2]
+      .replace(/\bnotre\s+dame\b/gi, "Notre-Dame")
+      .replace(/\b(saint|sainte|st|ste)[\s.]+(?!est\b|ouest\b)([A-Za-zÀ-ÿ]+)/gi, (x, a, b) => ({ st: "Saint", ste: "Sainte" }[a.toLowerCase()] || a) + "-" + b)
+      .replace(/\bE\b\.?$/i, "Est").replace(/\bO\b\.?$/i, "Ouest");
+    const v = [st, num + " " + rest];
+    if (!STREET_TYPE.test(rest)) v.push(num + " rue " + rest);
+    return [...new Set(v)];
+  }
+  const pause = ms => new Promise(r => setTimeout(r, ms));
+  // 2e service de recherche (Photon), plus tolérant aux fautes ; favorise les résultats près de toi
+  async function photon(q) {
+    const u = new URL("https://photon.komoot.io/api/");
+    u.searchParams.set("q", q); u.searchParams.set("limit", "1"); u.searchParams.set("lang", "fr");
+    const c = me || stops.find(hasGeo); if (c) { u.searchParams.set("lat", c.lat); u.searchParams.set("lon", c.lon); }
+    const res = await fetch(u); if (!res.ok) throw new Error("photon " + res.status);
+    const f = (await res.json()).features?.[0]; if (!f) return null;
+    if (f.properties?.countrycode && f.properties.countrycode !== "CA") return null;
+    return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], house: !!f.properties?.housenumber };
+  }
   async function geocode(s) {
-    if (!s.city && !s.postal) {
-      // adresse sans ville ni code postal (dite à la voix) : on cherche autour de toi
-      const near = me ? { viewbox: [me.lon - 0.4, me.lat + 0.3, me.lon + 0.4, me.lat - 0.3].join(","), bounded: 1 } : {};
-      const r0 = await nominatim({ street: s.street, ...near });
-      return r0 ? { ...r0, precise: true } : null;
+    const near = me ? { viewbox: [me.lon - 0.4, me.lat + 0.3, me.lon + 0.4, me.lat - 0.3].join(","), bounded: 1 } : {};
+    const where = s.city || "";
+    // 1) recherche précise (rue + ville + code postal)
+    if (s.city || s.postal) { const r = await nominatim({ street: s.street, city: s.city, postalcode: s.postal }); if (r) return { ...r, precise: true }; await pause(1100); }
+    // 2) variantes du nom de rue
+    for (const v of streetVariants(s.street)) {
+      const r = await nominatim(where ? { street: v, city: where } : { street: v, ...near });
+      if (r) return { ...r, precise: true };
+      await pause(1100);
     }
-    let r = await nominatim({ street: s.street, city: s.city, postalcode: s.postal });
-    if (r) return { ...r, precise: true };
-    await new Promise(r => setTimeout(r, 1100));
-    r = await nominatim({ street: s.street, city: s.city });
-    if (r) return { ...r, precise: true };
-    if (s.postal) { await new Promise(r => setTimeout(r, 1100)); r = await nominatim({ postalcode: s.postal }); if (r) return { ...r, precise: false }; }
+    // 3) recherche tolérante (Photon)
+    try {
+      for (const v of streetVariants(s.street).slice(-1)) {
+        const r = await photon([v, s.city, s.postal].filter(Boolean).join(" "));
+        if (r) return { lat: r.lat, lon: r.lon, precise: r.house };
+      }
+    } catch {}
+    // 4) au moins le code postal, puis la ville (position approximative)
+    if (s.postal) { try { const r = await photon(s.postal); if (r) return { ...r, precise: false }; } catch {} }
+    if (s.city) { const r = await nominatim({ city: s.city }); if (r) return { ...r, precise: false }; }
     return null;
   }
-  stops.filter(s => s.geo === "pending").forEach(s => geocodeLater(s.id));
+  // adresses pas trouvées avant : on réessaie avec la recherche améliorée
+  stops.filter(s => s.geo === "none" || s.geo === "pending").forEach(s => { s.geo = "pending"; geocodeLater(s.id); });
 
   // ---------- carte ----------
   const map = L.map("map", { zoomControl: false, attributionControl: true }).setView([46.81, -71.21], 11);
@@ -144,8 +177,8 @@
   function select(id, fromMap) {
     selected = id; render();
     const s = stops.find(x => x.id === id);
-    if (fromMap) { $("panel").classList.remove("small"); document.getElementById("stop-" + id)?.scrollIntoView({ behavior: "smooth", block: "center" }); }
-    else if (s && hasGeo(s)) map.setView([s.lat, s.lon], Math.max(map.getZoom(), 15));
+    if (fromMap) { document.getElementById("stop-" + id)?.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    else if (s && hasGeo(s)) { setBig(false); map.setView([s.lat, s.lon], Math.max(map.getZoom(), 15)); }
   }
 
   function render() {
@@ -229,18 +262,18 @@
   }
   function openDay(d) { viewDay = d; showDays = false; selected = null; render(); fitTo(d.stops); }
   function closeHistory() { viewDay = null; showDays = false; selected = null; render(); fit(); }
-  $("histBtn").onclick = $("histTopBtn").onclick = () => { showDays = true; viewDay = null; $("panel").classList.remove("small"); render(); };
+  $("histTopBtn").onclick = () => { showDays = true; viewDay = null; render(); };
   $("backBtn").onclick = () => { if (viewDay) { viewDay = null; showDays = true; render(); } else closeHistory(); };
   $("todayBtn").onclick = closeHistory;
 
   function btn(label, fn) { const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = label; b.onclick = fn; return b; }
 
-  $("grip").onclick = () => {
-    const p = $("panel");
-    if (p.classList.contains("big")) { p.classList.remove("big"); p.classList.add("small"); }
-    else if (p.classList.contains("small")) p.classList.remove("small");
-    else p.classList.add("big");
-  };
+  function setBig(big) {
+    $("panel").classList.toggle("big", big);
+    $("grip").setAttribute("aria-expanded", big);
+    $("gripTxt").textContent = big ? "▼ Voir la carte" : "▲ Agrandir la liste";
+  }
+  $("grip").onclick = () => setBig(!$("panel").classList.contains("big"));
 
   // ---------- optimiser (plus proche voisin + 2-opt) ----------
   $("optBtn").onclick = () => {

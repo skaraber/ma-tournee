@@ -51,11 +51,14 @@ body.hist .histtop { display: none; }
 .panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--surface); border-radius: 16px 16px 0 0;
   box-shadow: 0 -4px 20px rgba(0,0,0,.18); height: 42vh; display: flex; flex-direction: column; transition: height .2s;
   padding: 0 14px calc(96px + var(--safe-b)); }
-.panel.big { height: 85vh; }
-.panel.small { height: 150px; }
-.grip { border: 0; background: none; padding: 10px 0 6px; display: flex; justify-content: center; }
-.grip span { width: 44px; height: 5px; border-radius: 3px; background: var(--line); display: block; }
-.panel-head { display: flex; gap: 6px; flex-wrap: wrap; padding-bottom: 10px; }
+.panel { height: 52vh; }
+.panel.big { height: calc(100vh - 78px - var(--safe-t)); border-radius: 0; }
+.grip { border: 0; background: none; color: var(--muted); padding: 8px 0 8px; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; font: 600 .85rem var(--body); }
+.grip .bar { width: 44px; height: 5px; border-radius: 3px; background: var(--line); display: block; }
+/* boutons sur une seule ligne (glisse de côté s'il en manque) : la liste garde la place */
+.panel-head { display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 10px; scrollbar-width: none; flex: none; }
+.panel-head::-webkit-scrollbar { display: none; }
+.panel-head .btn { flex: none; white-space: nowrap; }
 .btn { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 8px 12px; font-weight: 600; font-size: .92rem;
   min-height: 42px; display: inline-flex; align-items: center; text-decoration: none; cursor: pointer; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
@@ -63,7 +66,8 @@ body.hist .histtop { display: none; }
 .btn[disabled], .btn[aria-disabled="true"] { opacity: .45; pointer-events: none; }
 .empty { color: var(--muted); margin: 6px 2px; }
 .list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 8px; overscroll-behavior: contain; }
-.stop { display: grid; grid-template-columns: 38px 1fr; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--bg); }
+.stop { display: grid; grid-template-columns: 36px 1fr; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--bg); }
+.stop .addr { font-size: 1.05rem; }
 .stop.sel { border-color: var(--todo); }
 .stop.isdone { opacity: .6; }
 .num { width: 34px; height: 34px; border-radius: 50%; background: var(--todo); color: #fff; display: grid; place-items: center; font: 700 1.1rem var(--display); }

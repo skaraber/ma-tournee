@@ -32,7 +32,7 @@
 </div>
 
 <section class="panel" id="panel">
-  <button class="grip" id="grip" type="button" aria-label="Agrandir ou réduire la liste"><span></span></button>
+  <button class="grip" id="grip" type="button" aria-expanded="false"><span class="bar"></span><span class="gtxt" id="gripTxt">▲ Agrandir la liste</span></button>
   <div class="histbar" id="histBar" hidden>
     <button class="btn" id="backBtn" type="button">← Retour</button>
     <h2 id="histTitle"></h2>
@@ -40,10 +40,9 @@
   </div>
   <div class="panel-head" id="todayHead">
     <a class="btn primary" id="routeBtn" target="_blank" rel="noopener">Itinéraire</a>
-    <button class="btn" id="optBtn" type="button">Optimiser l'ordre</button>
-    <button class="btn voice" id="voiceBtn" type="button"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg> Dire une adresse</button>
-    <button class="btn" id="typeBtn" type="button">Taper une adresse</button>
-    <button class="btn" id="histBtn" type="button">Historique</button>
+    <button class="btn" id="optBtn" type="button">Optimiser</button>
+    <button class="btn voice" id="voiceBtn" type="button"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg> Dire</button>
+    <button class="btn" id="typeBtn" type="button">Taper</button>
     <button class="btn ghost danger" id="clearBtn" type="button">Vider</button>
   </div>
   <p class="empty" id="empty">Aucun colis pour l'instant. Touche <b>Scanner</b> et vise l'adresse du destinataire : elle s'ajoute toute seule.</p>
