@@ -100,6 +100,10 @@ body.hist .btn.voice { gap: 6px; border-color: var(--blue); color: var(--ink); }
 body.placing #map { cursor: crosshair; }
 body.placing .panel { height: 120px; }
 body.placing .scanfab, body.placing .histtop { display: none; }
+.geoline { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.linkbtn { border: 0; background: none; color: var(--todo); font: 600 .85rem var(--body); text-decoration: underline; padding: 2px 0; cursor: pointer; }
+.diagtext { white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.45 ui-monospace, Menlo, Consolas, monospace; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 55vh; overflow-y: auto; margin: 0; }
 .scanfab { display: none; }
 body.hist .panel { padding-bottom: calc(20px + var(--safe-b)); }
 .scanfab { position: fixed; z-index: 7; left: 14px; right: 14px; bottom: calc(14px + var(--safe-b)); margin: 0 auto; max-width: 480px;

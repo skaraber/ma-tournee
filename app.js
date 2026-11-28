@@ -45,7 +45,7 @@
       lat: null, lon: null, geo: "pending", done: false, created: Date.now(), day: today(),
       order: stops.reduce((m, x) => Math.max(m, x.order || 0), 0) + 1
     };
-    stops.push(s); save(); geocodeLater(s.id); render();
+    stops.push(s); save(); geocodeLater(s.id, true); render();
     return { stop: s };
   }
   function update(id, patch) { const s = stops.find(x => x.id === id); if (!s) return; Object.assign(s, patch); save(); render(); }
@@ -53,16 +53,27 @@
 
   // ---------- géocodage (OpenStreetMap / Nominatim, 1 requête par seconde) ----------
   const queue = []; let geoBusy = false;
-  function geocodeLater(id) { if (!queue.includes(id)) queue.push(id); pump(); }
+  // journal de recherche par adresse (bouton « Détail ») — pour comprendre pourquoi un point manque
+  const geoLog = {}; let curLog = null;
+  const glog = line => { if (curLog) curLog.push(new Date().toLocaleTimeString("fr-CA") + "  " + line); };
+  function geocodeLater(id, first) {
+    const i = queue.indexOf(id); if (i >= 0) queue.splice(i, 1);
+    if (first) queue.unshift(id); else queue.push(id);
+    pump();
+  }
   async function pump() {
     if (geoBusy) return; geoBusy = true;
     while (queue.length) {
       const id = queue.shift(); const s = stops.find(x => x.id === id);
       if (!s) continue;
+      curLog = geoLog[id] = [];
+      glog("Recherche : " + [s.street, s.city, s.postal].filter(Boolean).join(", "));
       try {
         const r = await geocode(s);
+        glog(r ? "→ Point placé (" + (r.source === "aq" ? "Adresses Québec" : "OpenStreetMap") + (r.precise ? ", numéro exact" : ", approximatif") + ") : " + r.lat.toFixed(5) + ", " + r.lon.toFixed(5) : "→ Aucun résultat sûr");
         update(id, r ? { lat: r.lat, lon: r.lon, geo: r.precise ? "exact" : "approx", src: r.source || "osm", street: r.street || s.street, city: r.city || s.city } : { geo: "none" });
-      } catch { update(id, { geo: "none" }); }
+      } catch (e) { glog("→ Erreur : " + (e && e.message || e)); update(id, { geo: "none" }); }
+      curLog = null;
       await new Promise(r => setTimeout(r, 1100));
     }
     geoBusy = false;
@@ -78,11 +89,16 @@
   }
   const civic = st => (String(st).match(/^(\d+)/) || [])[1] || "";
 
+  function fetchT(url, ms = 8000) {
+    const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms);
+    return fetch(url, { signal: ac.signal }).finally(() => clearTimeout(t));
+  }
   async function nominatim(params, street) {
     const u = new URL("https://nominatim.openstreetmap.org/search");
     Object.entries({ format: "jsonv2", limit: 5, addressdetails: 1, countrycodes: "ca", "accept-language": "fr", ...params }).forEach(([k, v]) => v && u.searchParams.set(k, v));
-    const res = await fetch(u); if (!res.ok) throw new Error("geo " + res.status);
+    const res = await fetchT(u); if (!res.ok) { glog("OpenStreetMap : erreur " + res.status); throw new Error("geo " + res.status); }
     const list = await res.json();
+    glog("OpenStreetMap (" + (params.street || params.city || params.postalcode || "") + ") : " + list.length + " résultat(s)" + (list[0] ? " — 1er : " + (list[0].display_name || "").slice(0, 70) : ""));
     if (!street) { const j = list[0]; return j ? { lat: +j.lat, lon: +j.lon, house: false } : null; }
     for (const j of list) {
       const ad = j.address || {};
@@ -111,8 +127,10 @@
     const u = new URL("https://photon.komoot.io/api/");
     u.searchParams.set("q", q); u.searchParams.set("limit", "5"); u.searchParams.set("lang", "fr");
     const c = me || stops.find(hasGeo); if (c) { u.searchParams.set("lat", c.lat); u.searchParams.set("lon", c.lon); }
-    const res = await fetch(u); if (!res.ok) throw new Error("photon " + res.status);
-    for (const f of (await res.json()).features || []) {
+    const res = await fetchT(u); if (!res.ok) { glog("Photon : erreur " + res.status); throw new Error("photon " + res.status); }
+    const feats = (await res.json()).features || [];
+    glog("Photon (" + q + ") : " + feats.length + " résultat(s)" + (feats[0] ? " — 1er : " + [feats[0].properties?.housenumber, feats[0].properties?.street || feats[0].properties?.name, feats[0].properties?.city].filter(Boolean).join(" ") : ""));
+    for (const f of feats) {
       const p = f.properties || {};
       if (p.countrycode && p.countrycode !== "CA") continue;
       if (street && !roadOk(street, p.street || p.name)) continue;
@@ -120,6 +138,29 @@
     }
     return null;
   }
+
+  // Conversion des coordonnées : Lambert du Québec (EPSG:32198, NAD83) et Web Mercator (EPSG:3857) → latitude/longitude
+  const Proj = (() => {
+    const a = 6378137, f = 1 / 298.257222101, e = Math.sqrt(2 * f - f * f), R = Math.PI / 180;
+    const m = p => Math.cos(p) / Math.sqrt(1 - e * e * Math.sin(p) ** 2);
+    const t = p => Math.tan(Math.PI / 4 - p / 2) / ((1 - e * Math.sin(p)) / (1 + e * Math.sin(p))) ** (e / 2);
+    const p1 = 60 * R, p2 = 46 * R, p0 = 44 * R, l0 = -68.5 * R;
+    const n = (Math.log(m(p1)) - Math.log(m(p2))) / (Math.log(t(p1)) - Math.log(t(p2)));
+    const F = m(p1) / (n * t(p1) ** n), r0 = a * F * t(p0) ** n;
+    function lccToLatLon(x, y) {
+      const r = Math.sign(n) * Math.hypot(x, r0 - y), th = Math.atan2(x, r0 - y);
+      const tt = (r / (a * F)) ** (1 / n);
+      let p = Math.PI / 2 - 2 * Math.atan(tt);
+      for (let i = 0; i < 8; i++) p = Math.PI / 2 - 2 * Math.atan(tt * ((1 - e * Math.sin(p)) / (1 + e * Math.sin(p))) ** (e / 2));
+      return { lat: p / R, lon: (th / n + l0) / R };
+    }
+    function latLonToLcc(lat, lon) {
+      const r = a * F * t(lat * R) ** n, th = n * (lon * R - l0);
+      return { x: r * Math.sin(th), y: r0 - r * Math.cos(th) };
+    }
+    const mercToLatLon = (x, y) => ({ lat: (2 * Math.atan(Math.exp(y / 6378137)) - Math.PI / 2) / R, lon: x / 6378137 / R });
+    return { lccToLatLon, latLonToLcc, mercToLatLon };
+  })();
 
   // ---------- Adresses Québec : registre officiel des adresses du gouvernement du Québec ----------
   // (gratuit, sans clé ; tenu à jour avec les municipalités). Service ArcGIS « findAddressCandidates ».
@@ -130,15 +171,15 @@
   let aqDown = 0;   // si le service ne répond pas, on ne le réessaie pas à chaque adresse
   // Appel direct ; si le navigateur le bloque, appel « JSONP » (que ces serveurs gouvernementaux acceptent)
   function getJson(url) {
-    return fetch(url).then(r => { if (!r.ok) throw new Error("http " + r.status); return r.json(); }).catch(() => new Promise((res, rej) => {
+    return fetchT(url, 7000).then(r => { if (!r.ok) throw new Error("http " + r.status); return r.json(); }).catch(e => { glog("Adresses Québec : accès direct impossible (" + (e && e.name === "AbortError" ? "délai dépassé" : e && e.message || e) + "), 2e essai"); return new Promise((res, rej) => {
       const cb = "__aq" + Math.random().toString(36).slice(2);
       const sc = document.createElement("script");
       const done = () => { delete window[cb]; sc.remove(); clearTimeout(t); };
-      const t = setTimeout(() => { done(); rej(new Error("timeout")); }, 10000);
+      const t = setTimeout(() => { done(); rej(new Error("délai dépassé")); }, 6000);
       window[cb] = j => { done(); res(j); };
-      sc.onerror = () => { done(); rej(new Error("jsonp")); };
+      sc.onerror = () => { done(); rej(new Error("serveur injoignable")); };
       sc.src = url + "&callback=" + cb; document.head.append(sc);
-    }));
+    }); });
   }
   async function adressesQuebec(street, city, postal) {
     if (Date.now() < aqDown) return null;
@@ -149,6 +190,8 @@
         const j = await getJson(u);
         const cands = (j && j.candidates) || [];
         const wkid = j?.spatialReference?.latestWkid || j?.spatialReference?.wkid;
+        glog("Adresses Québec (" + base.split("/")[2] + ") : " + (j && j.error ? "erreur " + JSON.stringify(j.error).slice(0, 120) : cands.length + " résultat(s), système " + wkid) +
+          cands.slice(0, 3).map(c => "\n      • " + c.address + " — score " + Math.round(c.score) + " — x " + c.location?.x + ", y " + c.location?.y + (c.attributes?.Addr_type ? " — " + c.attributes.Addr_type : "")).join(""));
         for (const c of cands.sort((a, b) => (b.score || 0) - (a.score || 0))) {
           if ((c.score || 0) < 75 || !c.location) continue;
           const addr = c.address || c.attributes?.Match_addr || "";
@@ -156,14 +199,17 @@
           const road = addr.split(",")[0].replace(/^\d+[A-Za-z]?(-\d+)?\s+/, "");
           if (!roadOk(street, road)) continue;
           let lat = c.location.y, lon = c.location.x;
-          if (wkid && wkid !== 4326 && wkid !== 4269) continue;   // coordonnées dans un autre système : on ne devine pas
+          // le service peut répondre dans son propre système : Lambert du Québec (32198) ou Web Mercator (3857)
+          if (wkid === 32198) ({ lat, lon } = Proj.lccToLatLon(c.location.x, c.location.y));
+          else if (wkid === 3857 || wkid === 102100) ({ lat, lon } = Proj.mercToLatLon(c.location.x, c.location.y));
+          else if (wkid && wkid !== 4326 && wkid !== 4269) { glog("   système de coordonnées inconnu (" + wkid + "), réponse ignorée"); continue; }
           if (!(lat > 44 && lat < 63 && lon > -80 && lon < -56)) continue;   // hors Québec : réponse suspecte
           const num = civic(street), typ = String(c.attributes?.Addr_type || "");
           const exact = !!num && new RegExp("^\\s*" + num + "\\b").test(addr) && !/locality|postal|street ?name|streetname/i.test(typ);
           return { lat, lon, house: exact };
         }
         return null;   // le service a répondu, mais rien de sûr
-      } catch { /* hôte suivant */ }
+      } catch (e) { glog("Adresses Québec (" + base.split("/")[2] + ") : échec — " + (e && e.message || e)); }
     }
     aqDown = Date.now() + 5 * 60 * 1000;
     return null;
@@ -214,13 +260,6 @@
   }
 
   // adresses pas trouvées avant : on réessaie avec la recherche améliorée
-  // nouvelle vérification des rues : on revérifie une fois les points de la tournée en cours (sauf ceux placés à la main)
-  try {
-    if (localStorage.getItem("ma-tournee.geoCheck") !== "3") {
-      stops.forEach(s => { if (s.geo === "exact" || s.geo === "approx") s.geo = "pending"; });
-      localStorage.setItem("ma-tournee.geoCheck", "3");
-    }
-  } catch {}
   stops.filter(s => s.geo === "none" || s.geo === "pending").forEach(s => { s.geo = "pending"; geocodeLater(s.id); });
 
   // ---------- carte ----------
@@ -315,10 +354,14 @@
       const sub = document.createElement("div"); sub.className = "sub";
       sub.textContent = [s.name, [s.city, s.postal].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
       info.append(a, sub);
-      if (s.geo === "none" || s.geo === "approx" || s.geo === "pending") {
-        const w = document.createElement("div"); w.className = "sub" + (s.geo === "none" ? " warn" : "");
-        w.textContent = s.geo === "pending" ? "Recherche de la position…" : s.geo === "approx" ? "Position approximative (code postal)" : "Pas trouvée sur la carte. Vérifie l'adresse.";
-        info.append(w);
+      {
+        const w = document.createElement("div"); w.className = "sub geoline" + (s.geo === "none" ? " warn" : "");
+        const t = document.createElement("span");
+        t.textContent = s.geo === "pending" ? "Recherche de la position…" : s.geo === "approx" ? "Position approximative" : s.geo === "none" ? "Pas trouvée sur la carte." :
+          s.geo === "manual" ? "Point placé à la main" : "Position : " + (s.src === "aq" ? "Adresses Québec" : "OpenStreetMap");
+        const d = document.createElement("button"); d.type = "button"; d.className = "linkbtn"; d.textContent = "Détail";
+        d.onclick = () => showDiag(s);
+        w.append(t, d); info.append(w);
       }
       if (hist) {
         const w = document.createElement("div"); w.className = "sub";
@@ -383,6 +426,17 @@
     toast("Point déplacé.");
   });
   $("placeCancel").onclick = stopPlacing;
+
+  function showDiag(s) {
+    const lines = geoLog[s.id];
+    $("diagText").textContent = [(s.unit ? s.unit + "-" : "") + s.street + ", " + [s.city, s.postal].filter(Boolean).join(" "),
+      "État : " + s.geo + (s.src ? " (" + s.src + ")" : "") + (hasGeo(s) ? " — " + s.lat.toFixed(5) + ", " + s.lon.toFixed(5) : ""), "",
+      ...(lines && lines.length ? lines : ["Pas de recherche faite depuis l'ouverture de l'app. Touche « Chercher de nouveau »."])].join("\n");
+    $("diagRetry").onclick = () => { update(s.id, { geo: "pending" }); geocodeLater(s.id, true); $("diag").hidden = true; toast("Recherche relancée."); };
+    $("diag").hidden = false;
+  }
+  $("diagClose").onclick = () => { $("diag").hidden = true; };
+  $("diagCopy").onclick = () => { navigator.clipboard?.writeText($("diagText").textContent).then(() => toast("Copié."), () => {}); };
 
   function btn(label, fn) { const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = label; b.onclick = fn; return b; }
 
@@ -507,7 +561,7 @@
     const a = { street: $("fStreet").value.trim(), unit: $("fUnit").value.trim(), postal, city: $("fCity").value.trim(), name: $("fName").value.trim() };
     if (!a.street) return;
     if (a.city) try { localStorage.setItem("ma-tournee.lastCity", a.city); } catch {}
-    if (editing) { update(editing, { ...a, geo: "pending", lat: null, lon: null }); geocodeLater(editing); }
+    if (editing) { update(editing, { ...a, geo: "pending", lat: null, lon: null }); geocodeLater(editing, true); }
     else {
       const r = addStop(a);
       if (r.dup) toast("Cette adresse est déjà dans la tournée.");
