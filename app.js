@@ -207,8 +207,9 @@
   stops.filter(s => s.geo === "none" || s.geo === "pending").forEach(s => { s.geo = "pending"; geocodeLater(s.id); });
 
   // ---------- carte (Google si une clé est entrée, sinon la carte gratuite) ----------
-  let view = MapView.leaflet($("map"));
-  let googleOn = false;
+  const freeView = MapView.leaflet($("map"));
+  let view = freeView;
+  let googleOn = false, gView = null, mapState = "";   // googleOn = recherche Google active ; gView = carte Google affichée
   const GKEY = "ma-tournee.googleKey";
   const getKey = () => { try { return localStorage.getItem(GKEY) || ""; } catch { return ""; } };
   function onMapClick(lat, lon) {
@@ -218,21 +219,32 @@
     toast("Point déplacé.");
   }
   view.onClick(onMapClick);
+  function useFreeMap(why) {
+    if (gView) { try { gView.destroy(); } catch {} gView = null; }
+    $("gmap").hidden = true; $("map").hidden = false;
+    view = freeView; freeView.refresh(); mapState = why; render(); fit();
+  }
   async function startGoogle(key) {
     await MapView.loadGoogle(key);
     if (MapView.googleRefused()) throw new Error("clé refusée");
-    if (!googleOn) {
-      view.destroy();
-      view = MapView.googleMap($("map"), me ? { lat: me.lat, lng: me.lon } : null);
-      view.onClick(onMapClick);
-      googleOn = true;
-      if (me) view.me(me.lat, me.lon);
-      render(); fit();
+    googleOn = true;                                   // la recherche d'adresses Google marche dès maintenant
+    if (gView) return;
+    try {
+      $("gmap").hidden = false;
+      gView = await MapView.googleMap($("gmap"), me ? { lat: me.lat, lng: me.lon } : null);
+      gView.onClick(onMapClick);
+      if (me) gView.me(me.lat, me.lon);
+      view = gView; render(); fit();
+      const ok = await Promise.race([gView.shown, new Promise(r => setTimeout(() => r(false), 10000))]);
+      if (ok) { $("map").hidden = true; mapState = "Carte Google affichée ✓"; }
+      else useFreeMap("La carte Google ne s'est pas affichée en 10 secondes (taille de la zone : " + (gView ? gView.size() : "?") + "). Carte gratuite remise ; la recherche Google reste active.");
+    } catch (e) {
+      useFreeMap("La carte Google n'a pas pu démarrer (" + (e && e.message || e) + "). Carte gratuite remise ; la recherche Google reste active.");
     }
   }
   // Google a refusé la clé après coup : on revient à la carte gratuite
   window.addEventListener("google-key-refused", () => {
-    if (googleOn) { view.destroy(); view = MapView.leaflet($("map")); view.onClick(onMapClick); googleOn = false; render(); fit(); }
+    googleOn = false; useFreeMap("Google a refusé la clé.");
     keyStatus("Google a refusé cette clé. Vérifie la clé et ses restrictions (site https://skaraber.github.io/* et les 2 API).", "err");
   });
 
@@ -250,7 +262,7 @@
   let firstFix = true;
   if (navigator.geolocation) navigator.geolocation.watchPosition(p => {
     me = { lat: p.coords.latitude, lon: p.coords.longitude };
-    view.me(me.lat, me.lon);
+    freeView.me(me.lat, me.lon); if (gView) gView.me(me.lat, me.lon);
     if (firstFix) { firstFix = false; if (!stops.some(hasGeo)) view.setView(me.lat, me.lon, 14); }
   }, () => {}, { enableHighAccuracy: true, maximumAge: 15000 });
 
@@ -378,7 +390,7 @@
   function keyStatus(t, cls) { const el = $("keyStatus"); el.textContent = t; el.className = "msg" + (cls ? " " + cls : ""); }
   $("setBtn").onclick = () => {
     $("fKey").value = getKey();
-    keyStatus(googleOn ? "Google est actif : carte Google et recherche d'adresses Google." : getKey() ? "Clé entrée, mais Google n'est pas actif." : "Aucune clé : carte gratuite.");
+    keyStatus(googleOn ? "Recherche d'adresses Google active ✓" + (mapState ? "\n" + mapState : "") : getKey() ? "Clé entrée, mais Google n'est pas actif. " + mapState : "Aucune clé : carte gratuite.");
     $("settings").hidden = false;
   };
   $("setClose").onclick = () => { $("settings").hidden = true; };

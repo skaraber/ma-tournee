@@ -19,7 +19,8 @@ body { background: var(--bg); color: var(--ink); font: 16px/1.4 var(--body); ove
 button, input { font: inherit; }
 [hidden] { display: none !important; }
 
-#map { position: fixed; inset: 0; z-index: 0; background: var(--bg); }
+#map, #gmap { position: fixed; inset: 0; z-index: 0; background: var(--bg); }
+#gmap { background: #e5e3df; }
 .leaflet-control-attribution { font-size: 10px; }
 
 .top { position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 8px;
@@ -97,14 +98,14 @@ body.hist .btn.voice { gap: 6px; border-color: var(--blue); color: var(--ink); }
   background: var(--red); color: #fff; padding: 12px 14px; border-radius: 12px; font-weight: 600; box-shadow: 0 6px 18px rgba(0,0,0,.3); }
 .placebar span { flex: 1; min-width: 0; }
 .placebar .btn { background: rgba(255,255,255,.18); color: #fff; border-color: transparent; }
-body.placing #map { cursor: crosshair; }
+body.placing #map, body.placing #gmap { cursor: crosshair; }
 body.placing .panel { height: 120px; }
 body.placing .scanfab, body.placing .histtop { display: none; }
 .geoline { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .linkbtn { border: 0; background: none; color: var(--todo); font: 600 .85rem var(--body); text-decoration: underline; padding: 2px 0; cursor: pointer; }
 .diagtext { white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.45 ui-monospace, Menlo, Consolas, monospace; background: var(--bg);
   border: 1px solid var(--line); border-radius: 8px; padding: 10px; max-height: 55vh; overflow-y: auto; margin: 0; }
-.msg { margin: 0; color: var(--muted); font-size: .92rem; }
+.msg { margin: 0; color: var(--muted); font-size: .92rem; white-space: pre-line; }
 .msg.err { color: var(--danger); font-weight: 600; }
 .msg.ok { color: var(--done); font-weight: 600; }
 .scanfab { display: none; }

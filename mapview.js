@@ -51,6 +51,7 @@
         else meMarker.setLatLng([lat, lon]);
       },
       onClick(cb) { clickCb = cb; },
+      refresh() { setTimeout(() => map.invalidateSize(), 50); },
       destroy() { map.remove(); }
     };
   }
@@ -76,7 +77,12 @@
 
   // ---------- Vraie carte Google ----------
   const PIN = "M12 0C5.4 0 0 5.4 0 12c0 9 12 22 12 22s12-13 12-22C24 5.4 18.6 0 12 0z";
-  function googleMap(el, center) {
+  async function importAll() {
+    // avec « loading=async », Google recommande de charger chaque partie avant de s'en servir
+    if (google.maps.importLibrary) { await google.maps.importLibrary("maps"); await google.maps.importLibrary("marker"); await google.maps.importLibrary("geocoding"); }
+  }
+  async function googleMap(el, center) {
+    await importAll();
     const g = google.maps;
     const map = new g.Map(el, {
       center: center || { lat: 46.81, lng: -71.21 }, zoom: center ? 14 : 11,
@@ -84,8 +90,10 @@
     });
     let markers = [], meMarker = null, clickCb = null;
     map.addListener("click", e => clickCb && clickCb(e.latLng.lat(), e.latLng.lng()));
+    // « shown » se règle quand Google a vraiment dessiné la carte (les tuiles sont arrivées)
+    const shown = new Promise(res => { g.event.addListenerOnce(map, "tilesloaded", () => res(true)); });
     return {
-      kind: "google",
+      kind: "google", shown, size: () => el.clientWidth + "×" + el.clientHeight,
       setView: (lat, lon, z) => { map.setCenter({ lat, lng: lon }); map.setZoom(z); },
       getZoom: () => map.getZoom(),
       fit(pts, padBottom) {
@@ -114,12 +122,13 @@
         else meMarker.setPosition({ lat, lng: lon });
       },
       onClick(cb) { clickCb = cb; },
-      destroy() { markers.forEach(m => m.setMap(null)); el.textContent = ""; }
+      destroy() { markers.forEach(m => m.setMap(null)); if (meMarker) meMarker.setMap(null); el.textContent = ""; }
     };
   }
 
   // ---------- Recherche d'adresse Google ----------
   async function geocodeGoogle(address, near) {
+    await importAll();
     const g = google.maps;
     const req = { address, region: "ca", componentRestrictions: { country: "CA" } };
     if (near) req.bounds = new g.LatLngBounds({ lat: near.lat - 0.5, lng: near.lon - 0.7 }, { lat: near.lat + 0.5, lng: near.lon + 0.7 });
