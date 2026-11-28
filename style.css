@@ -21,6 +21,8 @@ button, input { font: inherit; }
 
 #map, #gmap { position: fixed; inset: 0; z-index: 0; background: var(--bg); }
 #gmap { background: #e5e3df; }
+/* Google impose sa propre position à la zone qu'on lui donne : on lui donne une boîte intérieure pleine taille */
+#gmapInner { position: absolute; inset: 0; width: 100%; height: 100%; }
 .leaflet-control-attribution { font-size: 10px; }
 
 .top { position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 8px;

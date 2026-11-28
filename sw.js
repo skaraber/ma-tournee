@@ -1,5 +1,5 @@
 // Garde l'app disponible même avec un signal faible, et prend toujours la dernière version quand il y a du réseau.
-const VERSION = "v17";
+const VERSION = "v18";
 const SHELL = ["./", "index.html", "style.css", "app.js", "scanner.js", "parse.js", "history.js", "mapview.js", "voice.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 const LIBS = ["unpkg.com", "cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com"];
 

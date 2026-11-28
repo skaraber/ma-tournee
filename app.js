@@ -231,7 +231,7 @@
     if (gView) return;
     try {
       $("gmap").hidden = false;
-      gView = await MapView.googleMap($("gmap"), me ? { lat: me.lat, lng: me.lon } : null);
+      gView = await MapView.googleMap($("gmapInner"), me ? { lat: me.lat, lng: me.lon } : null);
       gView.onClick(onMapClick);
       if (me) gView.me(me.lat, me.lon);
       view = gView; render(); fit();
