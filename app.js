@@ -2,6 +2,10 @@
   "use strict";
   const $ = id => document.getElementById(id);
   const KEY = "ma-tournee.stops.v1";
+  // Garde-fou : page ancienne + code nouveau (copie gardée par le téléphone) → on recharge une fois depuis le réseau
+  if (!document.getElementById("voiceBtn")) {
+    try { if (!sessionStorage.getItem("ma-tournee.reloaded")) { sessionStorage.setItem("ma-tournee.reloaded", "1"); location.replace(location.pathname + "?v=" + Date.now()); return; } } catch {}
+  }
 
   // ---------- données ----------
   let stops = load();
@@ -289,13 +293,13 @@
     $("sheetTitle").textContent = s ? "Modifier l'adresse" : "Ajouter une adresse";
     $("fStreet").value = s?.street || ""; $("fUnit").value = s?.unit || ""; $("fPostal").value = s?.postal || "";
     $("fCity").value = s?.city || ""; $("fName").value = s?.name || "";
-    $("voiceBox").hidden = true;
+    if ($("voiceBox")) $("voiceBox").hidden = true;
     $("sheetBg").hidden = false;
   }
   $("typeBtn").onclick = () => openSheet(null);
   function closeSheet() {
     stopVoice(); $("sheetBg").hidden = true;
-    if (Scanner.isOpen()) Scanner.pause(false);
+    if (Scanner.isOpen?.()) Scanner.pause?.(false);
   }
   $("cancelBtn").onclick = closeSheet;
   $("sheetBg").addEventListener("click", e => { if (e.target === $("sheetBg")) closeSheet(); });
@@ -340,10 +344,12 @@
     $("sheetTitle").textContent = "Dire une adresse";
     startVoice();
   }
-  $("voiceBtn").onclick = voiceAdd;
-  $("sheetMic").onclick = startVoice;
-  $("scanVoiceBtn").onclick = () => { Scanner.pause(true); voiceAdd(); };
-  if (!Voice.supported) { $("voiceBtn").hidden = true; $("sheetMic").hidden = true; $("scanVoiceBtn").hidden = true; }
+  // (si une partie de la page manque — ancienne copie — le reste de l'app continue de marcher)
+  const voiceOk = window.Voice && Voice.supported && $("voiceBox");
+  for (const [id, fn] of [["voiceBtn", voiceAdd], ["sheetMic", startVoice], ["scanVoiceBtn", () => { Scanner.pause?.(true); voiceAdd(); }]]) {
+    const el = $(id); if (!el) continue;
+    if (voiceOk) el.onclick = fn; else el.hidden = true;
+  }
   $("sheet").addEventListener("submit", e => {
     e.preventDefault();
     const postal = LabelParser.fixPostal($("fPostal").value) || $("fPostal").value.trim().toUpperCase();
@@ -356,7 +362,7 @@
       if (r.dup) toast("Cette adresse est déjà dans la tournée.");
       else {
         toast("Ajouté : " + addrText(r.stop));
-        if (Scanner.isOpen()) { sessionCount++; $("sCount").textContent = sessionCount; lastAdded = r.stop.id; $("last").hidden = false; $("undoBtn").hidden = false; $("lastText").textContent = "✓ " + addrText(r.stop); }
+        if (Scanner.isOpen?.()) { sessionCount++; $("sCount").textContent = sessionCount; lastAdded = r.stop.id; $("last").hidden = false; $("undoBtn").hidden = false; $("lastText").textContent = "✓ " + addrText(r.stop); }
       }
     }
     closeSheet();
@@ -370,5 +376,10 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden) rollover(); });
   // Prépare la lecture en arrière-plan pour que le premier scan soit rapide
   setTimeout(() => Scanner.preload(), 2500);
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) {
+    // une nouvelle version vient d'être installée : on recharge une fois pour l'afficher au complet
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !window.__reloaded) { window.__reloaded = true; location.reload(); } });
+    navigator.serviceWorker.register("sw.js").then(reg => reg.update()).catch(() => {});
+  }
 })();
